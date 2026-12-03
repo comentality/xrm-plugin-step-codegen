@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **A class now carries attributes or the summary comment, never both: writing one mode removes the other.**
+  Before, switching modes left the other block behind to go stale, and stale attributes are
+  read back by Xrm Tools when it registers the assembly. The source column now says
+  **has comment** or **has attributes** for a class still in the other mode, and Write turns
+  it over. Attributes carry no marker of their own, so a comment-mode write removes every
+  `[Plugin]`, `[Step]` and `[Image]` above the class, whoever wrote them.
+
+  ![Classes written as attributes, seen in comment mode](assets/changelog-other-mode.png)
+- **The tool remembers whether you write attributes or the summary comment, per environment.**
+  It used to open on attributes every time, which, now that a write replaces the other mode,
+  would turn every ticked file over after one careless press.
+
 - **Write to Files now shows which class it is on while it works, not just a box that says Writing.**
   The progress box says when it is reading the folder, then counts "Writing 37 of 100" with the
   class name, so a slow disk or a busy virus scanner no longer looks like a hang.

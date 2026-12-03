@@ -54,8 +54,8 @@ tool searches for `.cs` files, so it should be the root of your plugin project â
 whole repository, if you have several projects and want one pass over all of them.
 
 **4. Choose the output.** *Xrm Tools attributes* writes real attributes that compile;
-*Readable summary comment* writes prose for a human. They are independent â€” a class can
-carry both, and writing one never removes the other. The preview shows exactly what would
+*Readable summary comment* writes prose for a human. A class carries one or the
+other: writing one replaces the other's block. The preview shows exactly what would
 go into the files, and updates as you tick, untick and switch modes.
 
 **5. Write to Files.** Every class the tool could match is updated in place, and the

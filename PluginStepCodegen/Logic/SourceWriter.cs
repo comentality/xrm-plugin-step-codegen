@@ -52,9 +52,9 @@ namespace PluginStepCodegen.Logic
     }
 
     /// <summary>
-    /// What one class is to be given. Both are asked for together and either may be null,
-    /// which is how the output mode is said all the way down to the splice: null means "not
-    /// this mode's concern", and leaves whatever the file already has alone.
+    /// What one class is to be given, carried all the way down to the splice: lines replace
+    /// that block, an empty list removes it, and null leaves whatever the file has alone.
+    /// The tool gives the mode that is off an empty list, so writing one removes the other.
     /// </summary>
     public class ClassOutput
     {

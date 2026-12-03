@@ -49,6 +49,9 @@ namespace PluginStepCodegen.SlowHarness
         public Button CreateDefinitions { get { return Field<Button>("_btnCreateDefinitions"); } }
         public CheckBox AllAssemblies { get { return Field<CheckBox>("_chkAllAssemblies"); } }
         public TextBox Folder { get { return Field<TextBox>("_txtFolder"); } }
+        public RadioButton AttributeMode { get { return Field<RadioButton>("_rbAttributes"); } }
+        public RadioButton CommentMode { get { return Field<RadioButton>("_rbComment"); } }
+        public string Preview { get { return Field<RichTextBox>("_txtPreview").Text; } }
 
         /// <summary>
         /// What the tool thinks it is doing to the source folder, or null when it is idle. Read

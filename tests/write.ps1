@@ -17,9 +17,9 @@
     Three scenarios, matching the write reports in README.md:
 
       A. The default list - the two unmanaged assemblies - written in attribute mode
-         twice and comment mode twice. Everything resolves to a file, the second pass of
-         each mode changes nothing, and the sandbox Fabrikam.Dynamics.Sales.Plugins project
-         still compiles.
+         twice, comment mode twice, then attribute mode again. Everything resolves to a
+         file, the second pass of each mode changes nothing, each mode takes the other's
+         block out, and the sandbox Fabrikam.Dynamics.Sales.Plugins project still compiles.
 
       B. All six assemblies. The two orphan classes have no source, AccountTwinSyncPlugin is
          written once per assembly and cannot settle, and nothing is ambiguous: the short
@@ -239,7 +239,11 @@ function Invoke-WriteRun {
     $output = [Func[PluginStepCodegen.Logic.PluginTypeInfo, PluginStepCodegen.Logic.ClassOutput]] {
         param($type)
 
+        # The mode that is off gets an empty list, as in the tool: a class carries one mode's
+        # output or the other's, and writing one removes the other.
         $given = New-Object PluginStepCodegen.Logic.ClassOutput
+        $given.Remarks = New-Object 'System.Collections.Generic.List[string]'
+        $given.Attributes = New-Object 'System.Collections.Generic.List[string]'
         if ($Mode -eq 'Comment') { $given.Remarks = [PluginStepCodegen.Logic.RemarksEmitter]::Emit($type, $Columns) }
         if ($Mode -eq 'Attributes') { $given.Attributes = [PluginStepCodegen.Logic.AttributeEmitter]::Emit($type) }
         $given
@@ -293,7 +297,7 @@ function Test-FileContains {
 }
 
 # =========================================================== A. the default list
-Write-Host "Scenario A - the default list, attribute mode then comment mode, twice each"
+Write-Host "Scenario A - the default list, attributes and comment twice each, then attributes again"
 
 $sandboxA = New-Sandbox 'a'
 $before = Get-SourceHashes $sandboxA
@@ -350,28 +354,36 @@ $expectedComment = @(
 Check 'the comment regroups the same steps by table' `
     (($commentSteps -join ' ') -eq ($expectedComment -join ' ')) "(got $($commentSteps -join ' '))"
 
-# The attributes written by the earlier run are still in the file and still in their own
-# order: the two modes are independent, and regrouping is only one of them doing it.
-$stamperStill = @([regex]::Matches($stamperComment, '\[Step\("(?<message>\w+)", "(?<entity>\w+)"') |
-    ForEach-Object { "$($_.Groups['entity'].Value)/$($_.Groups['message'].Value)" })
-Check 'writing the comment left the attribute order alone' `
-    (($stamperStill -join ' ') -eq ($expectedStamper -join ' ')) "(got $($stamperStill -join ' '))"
+# One mode or the other, never both: the comment run took the attributes out.
+$stamperStill = @([regex]::Matches($stamperComment, '\[Step\(') )
+Check 'writing the comment removed the attributes' ($stamperStill.Count -eq 0) "($($stamperStill.Count) [Step] left)"
 
 # A step with no table to group under still emits both ways: the entity is what the
 # ordering now keys on, and a global message has none.
 Test-FileContains $sandboxA 'Fabrikam.Dynamics.Sales.Plugins\Messages\Global\AssociateGlobalMessageHandlerPlugin.cs' `
-    '[Step("Associate", Stages.PreValidation, ExecutionMode.Synchronous)]'
-Test-FileContains $sandboxA 'Fabrikam.Dynamics.Sales.Plugins\Messages\Global\AssociateGlobalMessageHandlerPlugin.cs' `
     '/// Sync PreValidation-Associate (order 1)'
+
+# The impersonation stand-in went through the same plumbing the real name would.
+Test-FileContains $sandboxA 'Fabrikam.Dynamics.Sales.Plugins\Activities\Tasks\TaskDisabledAndImpersonatedPlugin.cs' 'E2E Test User'
+
+# And back: attribute mode takes the comment out again, and the attributes come back in
+# execution order.
+$a5 = Invoke-WriteRun $sandboxA $defaultTypes 'Attributes'
+Check 'back to attributes: all seventeen updated' (@($a5.Updated).Count -eq 17) "($(Format-Report $a5))"
+$stamperBack = Get-Content (Join-Path $sandboxA 'Fabrikam.Dynamics.Sales.Plugins\Common\Stamping\GenericStatusChangeDateStamperPlugin.cs') -Raw
+Check 'writing the attributes removed the comment' (-not $stamperBack.Contains('/// Register:'))
+$stamperBackSteps = @([regex]::Matches($stamperBack, '\[Step\("(?<message>\w+)", "(?<entity>\w+)"') |
+    ForEach-Object { "$($_.Groups['entity'].Value)/$($_.Groups['message'].Value)" })
+Check 'the attributes came back in execution order' `
+    (($stamperBackSteps -join ' ') -eq ($expectedStamper -join ' ')) "(got $($stamperBackSteps -join ' '))"
+Test-FileContains $sandboxA 'Fabrikam.Dynamics.Sales.Plugins\Messages\Global\AssociateGlobalMessageHandlerPlugin.cs' `
+    '[Step("Associate", Stages.PreValidation, ExecutionMode.Synchronous)]'
 
 # The namespace settles both short name collisions in this view.
 Test-FileContains $sandboxA 'Fabrikam.Dynamics.Sales.Plugins\Notes\Duplicates\CurrentNoteCreateDuplicatePlugin.cs' `
     '[Step("Create", "annotation", Stages.PostOperation, ExecutionMode.Synchronous)]'
 Test-FileContains $sandboxA 'Fabrikam.Dynamics.Sales.Plugins\Activities\Tasks\Guards\RivalDeleteGuardPlugin.cs' `
     '[Step("Delete", "task", Stages.PreOperation, ExecutionMode.Synchronous)]'
-
-# The impersonation stand-in went through the same plumbing the real name would.
-Test-FileContains $sandboxA 'Fabrikam.Dynamics.Sales.Plugins\Activities\Tasks\TaskDisabledAndImpersonatedPlugin.cs' 'E2E Test User'
 
 # Exactly the seventeen files, and nothing else, changed.
 $expectedChangedA = @(

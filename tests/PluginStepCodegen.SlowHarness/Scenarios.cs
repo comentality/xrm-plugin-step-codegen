@@ -89,6 +89,7 @@ namespace PluginStepCodegen.SlowHarness
                         "the class list should have Contoso's classes by now");
                     r.Probe.TickClass("AccountNumberGeneratorPlugin", false);
                 })
+                .At(2200, "switch to the summary comment", r => r.Probe.CommentMode.Checked = true)
                 .At(2500, "close the tab", r =>
                 {
                     r.Form.Controls.Remove(r.Control);
@@ -119,6 +120,13 @@ namespace PluginStepCodegen.SlowHarness
                     r.Check(integration != null && !integration.Checked, Integration + " should not be");
                     r.Check(string.Equals(r.Probe.Folder.Text, r.Folder, StringComparison.OrdinalIgnoreCase),
                         "the folder should be back in the box, and is \"" + r.Probe.Folder.Text + "\"");
+
+                    // A Write replaces the other mode's output, so opening on the wrong mode is
+                    // one press from turning every ticked file over.
+                    r.Check(r.Probe.CommentMode.Checked && !r.Probe.AttributeMode.Checked,
+                        "the summary comment should still be the mode");
+                    r.Check(r.Probe.Preview.Contains("Register:") && !r.Probe.Preview.Contains("[Step("),
+                        "the preview should show the comment and only the comment");
 
                     var unticked = r.Probe.ClassRow("AccountNumberGeneratorPlugin");
                     r.Check(unticked != null && !unticked.Checked, "AccountNumberGeneratorPlugin should still be unticked");
@@ -302,7 +310,19 @@ namespace PluginStepCodegen.SlowHarness
                 .At(11000, "count the reports", r =>
                     r.Check(r.Dialogs.Count(d => d.IndexOf("Write", StringComparison.OrdinalIgnoreCase) >= 0) == 1,
                         "one write, one report, and there were " + r.Dialogs.Count + " dialogs: "
-                        + string.Join(" | ", r.Dialogs)));
+                        + string.Join(" | ", r.Dialogs)))
+                .At(11500, "switch to the summary comment", r => r.Probe.CommentMode.Checked = true)
+                .At(12000, "read the marks in the other mode", r =>
+                {
+                    // Just written as attributes, so every matched class is one Write away from
+                    // being turned over, and the column should say which way.
+                    var row = r.Probe.ClassRow("AccountPreValidationPlugin");
+                    var cell = row == null ? "(no row)" : row.SubItems[2].Text;
+                    r.Check(cell.Contains("has attributes"),
+                        "a class written as attributes should read \"has attributes\" in comment mode, and reads \"" + cell + "\"");
+                    r.Check(r.Probe.Preview.Contains("Register:") && !r.Probe.Preview.Contains("[Step("),
+                        "the preview should show the comment and only the comment");
+                });
         }
 
         /// <summary>

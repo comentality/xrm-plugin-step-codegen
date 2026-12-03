@@ -74,9 +74,9 @@ nothing is ever written to the environment.
 
 ## Output
 
-Two shapes, chosen with the **Write** toggle. They are independent: each replaces only
-its own block, so switching modes never deletes the other one's work, and a class can
-carry both.
+Two shapes, chosen with the **Write** toggle. A class carries one or the other, never
+both: writing one mode replaces the other mode's block, so switching modes and pressing
+**Write** turns the class over. The tool remembers the mode per environment.
 
 ### Xrm Tools attributes
 

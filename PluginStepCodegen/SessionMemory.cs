@@ -18,6 +18,12 @@ namespace PluginStepCodegen
         /// <summary>The source folder that was in the box.</summary>
         public string Folder { get; set; }
 
+        /// <summary>
+        /// Whether the summary comment was the output rather than the attributes. Null in a file
+        /// from before the mode was remembered: which mode those sessions wrote is not known.
+        /// </summary>
+        public bool? CommentMode { get; set; }
+
         /// <summary>The assemblies that were ticked.</summary>
         public List<Guid> CheckedAssemblies { get; set; }
 

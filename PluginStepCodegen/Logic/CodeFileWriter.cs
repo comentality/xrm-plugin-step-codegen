@@ -146,9 +146,9 @@ namespace PluginStepCodegen.Logic
         /// Replaces this tool's own output above the class declaration, leaving anything
         /// else in place.
         ///
-        /// The two outputs are independent: pass null for either to leave whatever is
-        /// already in the file untouched, so switching output mode never silently deletes
-        /// the other mode's work.
+        /// For each output: null leaves whatever is already in the file untouched, an empty
+        /// list removes this tool's block, and lines replace it. The tool passes an empty list
+        /// for the mode that is off, so a class carries one mode's output, never both.
         /// </summary>
         public static string Splice(string code, string className, IEnumerable<string> remarks, IEnumerable<string> attributes)
         {
@@ -234,13 +234,19 @@ namespace PluginStepCodegen.Logic
             /// <summary>The file already says exactly what the registration says.</summary>
             Current,
             /// <summary>This tool's output is present but no longer matches the registration.</summary>
-            Stale
+            Stale,
+            /// <summary>
+            /// The file carries this tool's output in the other mode only; a write replaces it.
+            /// </summary>
+            OtherMode
         }
 
         /// <summary>
         /// Classifies without writing: the same splice a write would do, compared against
         /// what is there. Null outputs mean the same here as in <see cref="Splice"/> - not
-        /// this mode's concern - so the state is always about the mode that is selected.
+        /// this mode's concern. The mode being asked about is attributes unless remarks are
+        /// given: the tool passes an empty list for the mode it is not writing, which is how a
+        /// write removes that mode's output, and an empty list is no output of its own.
         /// </summary>
         public static WriteState StateOf(string code, string className, IEnumerable<string> remarks, IEnumerable<string> attributes)
         {
@@ -259,19 +265,31 @@ namespace PluginStepCodegen.Logic
                 return WriteState.Current;
             }
 
-            return HasOwnedOutput(code, className, attributes != null) ? WriteState.Stale : WriteState.Missing;
+            var attributeMode = remarks == null || !remarks.Any();
+            bool hasAttributes, hasRemarks;
+            OwnedOutput(code, className, out hasAttributes, out hasRemarks);
+
+            if (attributeMode ? hasAttributes : hasRemarks)
+            {
+                return WriteState.Stale;
+            }
+
+            return (attributeMode ? hasRemarks : hasAttributes) ? WriteState.OtherMode : WriteState.Missing;
         }
 
         /// <summary>
-        /// Whether the class already carries this tool's output in the given mode: owned
-        /// attributes directly above the declaration, or the marked remarks block above those.
+        /// Which of this tool's outputs the class already carries: owned attributes directly
+        /// above the declaration, and the marked remarks block above those.
         /// </summary>
-        private static bool HasOwnedOutput(string code, string className, bool attributeMode)
+        private static void OwnedOutput(string code, string className, out bool attributes, out bool remarks)
         {
+            attributes = false;
+            remarks = false;
+
             var match = ClassDeclaration(className).Match(code);
             if (!match.Success)
             {
-                return false;
+                return;
             }
 
             var head = code.Substring(0, match.Index);
@@ -283,15 +301,15 @@ namespace PluginStepCodegen.Logic
                     break;
                 }
 
-                if (attributeMode && OwnedAttribute.IsMatch(attribute.Value))
+                if (OwnedAttribute.IsMatch(attribute.Value))
                 {
-                    return true;
+                    attributes = true;
                 }
 
                 head = head.Substring(0, attribute.Index);
             }
 
-            return !attributeMode && TrailingRemarks.IsMatch(head);
+            remarks = TrailingRemarks.IsMatch(head);
         }
 
         /// <summary>

@@ -230,6 +230,13 @@ namespace PluginStepCodegen
         /// <summary>Set while one list's selection is being echoed into the other.</summary>
         private bool _syncingSelection;
 
+        /// <summary>
+        /// Set while the remembered mode is put back, so the radio's handler does not rescan
+        /// and save from the middle of a restore. The load that follows renders everything
+        /// in the restored mode anyway.
+        /// </summary>
+        private bool _restoringMode;
+
         /// <summary>Where each class's block sits in the preview, while the preview is the classes.</summary>
         private readonly Dictionary<Guid, KeyValuePair<int, int>> _previewBlocks = new Dictionary<Guid, KeyValuePair<int, int>>();
         private Guid _previewMarked;
@@ -636,7 +643,16 @@ namespace PluginStepCodegen
             // The scan's staleness marks are about the mode that is selected, so a mode switch
             // re-renders them along with everything UpdateButtonState already covered.
             _rbAttributes = new RadioButton { Text = "Xrm Tools attributes", AutoSize = true, Checked = true, Margin = new Padding(0, 0, 16, 0) };
-            _rbAttributes.CheckedChanged += (s, e) => RenderScan();
+            _rbAttributes.CheckedChanged += (s, e) =>
+            {
+                if (_restoringMode)
+                {
+                    return;
+                }
+
+                RenderScan();
+                SaveMemory();
+            };
             _rbComment = new RadioButton { Text = "Readable summary comment", AutoSize = true, Margin = new Padding(0) };
 
             // Puts the code view away and hands its width to the source column, for the sessions
@@ -1453,6 +1469,24 @@ namespace PluginStepCodegen
                     {
                         _txtFolder.Text = memory.Folder;
                     }
+
+                    // A Write replaces the other mode's output, so opening on the wrong mode
+                    // and pressing it would turn every ticked file over to that mode.
+                    // A file from before the mode was remembered says nothing, and leaves the
+                    // radio as it is rather than guessing.
+                    if (memory.CommentMode.HasValue)
+                    {
+                        _restoringMode = true;
+                        try
+                        {
+                            _rbComment.Checked = memory.CommentMode.Value;
+                            _rbAttributes.Checked = !memory.CommentMode.Value;
+                        }
+                        finally
+                        {
+                            _restoringMode = false;
+                        }
+                    }
                 }
             }
 
@@ -1529,6 +1563,7 @@ namespace PluginStepCodegen
             var memory = new SessionMemory
             {
                 Folder = _txtFolder.Text.Trim(),
+                CommentMode = _rbComment.Checked,
                 CheckedAssemblies = _checkedAssemblies.ToList(),
                 ExcludedTypes = _excludedTypes.ToList(),
                 SeenAssemblies = alive.ToList(),
@@ -2171,8 +2206,10 @@ namespace PluginStepCodegen
         }
 
         /// <summary>
-        /// The two outputs are independent in the file: whichever mode is off returns null,
-        /// which tells <see cref="CodeFileWriter"/> to leave what is already there alone.
+        /// A class carries one mode's output or the other's, never both: whichever mode is off
+        /// returns an empty list, which tells <see cref="CodeFileWriter"/> to remove that
+        /// mode's block. Two blocks would drift apart, and stale attributes are not harmless -
+        /// Xrm Tools reads them back to register the assembly.
         /// </summary>
         private IEnumerable<string> Remarks(PluginTypeInfo type)
         {
@@ -2180,12 +2217,12 @@ namespace PluginStepCodegen
             // reads exactly as it did before the option existed.
             return _rbComment.Checked
                 ? RemarksEmitter.Emit(type, _experimental.AllColumnsExcept ? _columnsByEntity : null)
-                : null;
+                : new List<string>();
         }
 
         private IEnumerable<string> Attributes(PluginTypeInfo type)
         {
-            return _rbAttributes.Checked ? AttributeEmitter.Emit(type) : null;
+            return _rbAttributes.Checked ? AttributeEmitter.Emit(type) : new List<string>();
         }
 
         /// <summary>
@@ -2211,9 +2248,8 @@ namespace PluginStepCodegen
         }
 
         /// <summary>
-        /// An emitted block as a list, or null kept as null: null means "not this mode's
-        /// concern" all the way down to the splice, and must survive being carried to a
-        /// worker thread.
+        /// An emitted block as a list, or null kept as null, so whatever the block says to the
+        /// splice - replace, remove, leave alone - survives being carried to a worker thread.
         /// </summary>
         private static List<string> Freeze(IEnumerable<string> lines)
         {
@@ -2273,7 +2309,9 @@ namespace PluginStepCodegen
                 IEnumerable<string> block;
                 try
                 {
-                    block = Remarks(type) ?? Attributes(type);
+                    // The mode that is off answers with an empty list rather than null, so the
+                    // pick is by mode, not by which one answered.
+                    block = _rbComment.Checked ? Remarks(type) : Attributes(type);
                 }
                 catch (Exception ex)
                 {
@@ -2540,8 +2578,17 @@ namespace PluginStepCodegen
                 default:
                     var state = StateOf(type, match.Code);
                     var file = Relative(_scan.Folder, match.File);
-                    stale = state == CodeFileWriter.WriteState.Stale;
-                    if (stale)
+                    stale = state == CodeFileWriter.WriteState.Stale || state == CodeFileWriter.WriteState.OtherMode;
+                    if (state == CodeFileWriter.WriteState.OtherMode)
+                    {
+                        glyph = GlyphStale;
+                        words = _rbAttributes.Checked ? "has comment" : "has attributes";
+                        detail = file + (_rbAttributes.Checked
+                            ? "\r\nHas the summary comment. Write replaces it with Xrm Tools attributes."
+                            : "\r\nHas Xrm Tools attributes. Write replaces them with the summary comment.");
+                        color = GlyphAmber;
+                    }
+                    else if (stale)
                     {
                         glyph = GlyphStale;
                         words = "stale";

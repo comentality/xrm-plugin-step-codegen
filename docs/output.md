@@ -1,8 +1,8 @@
 # What gets written
 
-Two shapes, chosen with the **Write** toggle. They are independent: each replaces only its
-own block, so switching modes never deletes the other one's work, and a class can carry
-both.
+Two shapes, chosen with the **Write** toggle. A class carries one or the other, never both:
+writing one mode replaces the other mode's block, so switching modes and pressing **Write**
+turns the class over. The tool remembers the mode per environment.
 
 Steps are read in execution order — stage, then execution order, then message name, and
 the table only as a last tiebreak. The attributes are written in exactly that order,

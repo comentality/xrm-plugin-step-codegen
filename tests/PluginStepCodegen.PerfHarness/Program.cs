@@ -376,7 +376,7 @@ namespace PluginStepCodegen.PerfHarness
         public WriteReport Write()
         {
             return SourceWriter.Write(Root, Types, false,
-                t => new ClassOutput { Attributes = AttributeEmitter.Emit(t) });
+                t => new ClassOutput { Remarks = new List<string>(), Attributes = AttributeEmitter.Emit(t) });
         }
 
         private void Register(string typeName)

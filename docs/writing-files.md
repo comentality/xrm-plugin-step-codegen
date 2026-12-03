@@ -41,17 +41,19 @@ The tool replaces **only what it owns**:
 
 | In the file | What happens |
 |---|---|
-| `[Plugin]`, `[Step]`, `[Image]` above the class | replaced, when writing attribute mode |
-| a `<remarks>` block whose first line is `Register:` | replaced, when writing comment mode |
+| `[Plugin]`, `[Step]`, `[Image]` above the class | replaced in attribute mode, removed in comment mode |
+| a `<remarks>` block whose first line is `Register:` | replaced in comment mode, removed in attribute mode |
 | your `<summary>`, any other `<remarks>` | untouched |
 | `[Obsolete]`, `[CrmPluginRegistration]`, any other attribute | untouched, and kept in place |
 | the class body | untouched |
 
-Writing one mode never disturbs the other, so a class can carry both, and switching the
-toggle does not silently delete the work of the mode you switched away from.
+A class carries one mode's output, never both. Two blocks describing the same registration
+drift apart, and stale attributes are not harmless: Xrm Tools reads them back to register the
+assembly. So writing one mode removes the other's block, and the source column says
+**has comment** or **has attributes** for a class still in the mode you switched away from.
 
-The comment block sits **above** the attributes, so that it stays contiguous with a hand
-written `<summary>` and the two read as one doc comment.
+The comment block sits **above** any attributes you keep, so that it stays contiguous with a
+hand written `<summary>` and the two read as one doc comment.
 
 ## No backups
 
