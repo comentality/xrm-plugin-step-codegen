@@ -76,7 +76,7 @@ nothing is ever written to the environment.
 
 Two shapes, chosen with the **Write** toggle. A class carries one or the other, never
 both: writing one mode replaces the other mode's block, so switching modes and pressing
-**Write** turns the class over. The tool remembers the mode per environment.
+**Write** turns the class over. The tool opens on the mode the files are already in, and otherwise on the one you used last.
 
 ### Xrm Tools attributes
 

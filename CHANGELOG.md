@@ -10,9 +10,12 @@
   `[Plugin]`, `[Step]` and `[Image]` above the class, whoever wrote them.
 
   ![Classes written as attributes, seen in comment mode](assets/changelog-other-mode.png)
-- **The tool remembers whether you write attributes or the summary comment, per environment.**
-  It used to open on attributes every time, which, now that a write replaces the other mode,
-  would turn every ticked file over after one careless press.
+- **The tool opens on the mode your source files are already in, attributes or summary comment.**
+  The first time it reads a folder it picks whichever most of the listed classes carry, and
+  the scan line says so. A folder with neither falls back to the mode you used last time on
+  that environment. It used to open on attributes every time, which, now that a write
+  replaces the other mode, would turn every ticked file over after one careless press.
+  Switching by hand is never overruled by a later scan of the same folder.
 
 - **Write to Files now shows which class it is on while it works, not just a box that says Writing.**
   The progress box says when it is reading the folder, then counts "Writing 37 of 100" with the

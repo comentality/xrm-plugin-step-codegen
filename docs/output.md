@@ -2,7 +2,7 @@
 
 Two shapes, chosen with the **Write** toggle. A class carries one or the other, never both:
 writing one mode replaces the other mode's block, so switching modes and pressing **Write**
-turns the class over. The tool remembers the mode per environment.
+turns the class over. The tool opens on the mode the files are already in, and otherwise on the one you used last.
 
 Steps are read in execution order — stage, then execution order, then message name, and
 the table only as a last tiebreak. The attributes are written in exactly that order,

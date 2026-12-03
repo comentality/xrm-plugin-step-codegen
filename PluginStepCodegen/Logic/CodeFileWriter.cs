@@ -277,6 +277,29 @@ namespace PluginStepCodegen.Logic
             return (attributeMode ? hasRemarks : hasAttributes) ? WriteState.OtherMode : WriteState.Missing;
         }
 
+        /// <summary>Which of this tool's outputs a class carries.</summary>
+        public enum CarriedOutput
+        {
+            None,
+            Attributes,
+            Comment,
+            Both
+        }
+
+        /// <summary>
+        /// What the class carries today, whatever the selected mode: how the tool tells which
+        /// mode a folder is in when it first reads it.
+        /// </summary>
+        public static CarriedOutput Carried(string code, string className)
+        {
+            bool attributes, remarks;
+            OwnedOutput(code, className, out attributes, out remarks);
+            return attributes && remarks ? CarriedOutput.Both
+                : attributes ? CarriedOutput.Attributes
+                : remarks ? CarriedOutput.Comment
+                : CarriedOutput.None;
+        }
+
         /// <summary>
         /// Which of this tool's outputs the class already carries: owned attributes directly
         /// above the declaration, and the marked remarks block above those.

@@ -121,12 +121,12 @@ namespace PluginStepCodegen.SlowHarness
                     r.Check(string.Equals(r.Probe.Folder.Text, r.Folder, StringComparison.OrdinalIgnoreCase),
                         "the folder should be back in the box, and is \"" + r.Probe.Folder.Text + "\"");
 
-                    // A Write replaces the other mode's output, so opening on the wrong mode is
-                    // one press from turning every ticked file over.
-                    r.Check(r.Probe.CommentMode.Checked && !r.Probe.AttributeMode.Checked,
-                        "the summary comment should still be the mode");
-                    r.Check(r.Probe.Preview.Contains("Register:") && !r.Probe.Preview.Contains("[Step("),
-                        "the preview should show the comment and only the comment");
+                    // The comment was the mode last time, but two of the classes carry attributes
+                    // and none the comment: the files are what a Write would turn over, so they win.
+                    r.Check(r.Probe.AttributeMode.Checked && !r.Probe.CommentMode.Checked,
+                        "the files carry attributes, so attributes should be the mode whatever was remembered");
+                    r.Check(r.Probe.ScanStatus.Contains("mode set from the files"),
+                        "the scan line should say the files chose the mode, and reads \"" + r.Probe.ScanStatus + "\"");
 
                     var unticked = r.Probe.ClassRow("AccountNumberGeneratorPlugin");
                     r.Check(unticked != null && !unticked.Checked, "AccountNumberGeneratorPlugin should still be unticked");
@@ -144,9 +144,32 @@ namespace PluginStepCodegen.SlowHarness
                     r.Check(r.Probe.Status.Contains("1 new"),
                         "the status line should count the new assembly, and reads \"" + r.Probe.Status + "\"");
                 })
-                .At(5200, "close and open once more", r => r.Reopen(Environment))
-                .At(5300, "press Load", r => r.Probe.PressLoad())
-                .At(7500, "nothing is new now", r =>
+                .At(6000, "read the preview", r =>
+                    // A beat of its own: the files set the mode as the scan lands, and the preview
+                    // follows a moment later.
+                    r.Check(r.Probe.Preview.Contains("[Step(") && !r.Probe.Preview.Contains("Register:"),
+                        "the preview should show the attributes and only the attributes, and starts: "
+                        + r.Probe.Preview.Substring(0, Math.Min(400, r.Probe.Preview.Length)).Replace("\n", " | ")))
+                .At(6600, "choose the comment, and strip the attributes from the files", r =>
+                {
+                    r.Probe.CommentMode.Checked = true;
+                    foreach (var file in Directory.GetFiles(r.Folder, "*.cs", SearchOption.AllDirectories))
+                    {
+                        var code = File.ReadAllText(file);
+                        foreach (var type in r.Service.Types.Values.SelectMany(t => t))
+                        {
+                            if (CodeFileWriter.ClassDeclaration(type.ClassName).IsMatch(code))
+                            {
+                                code = CodeFileWriter.Splice(code, type.ClassName, null, new List<string>());
+                            }
+                        }
+
+                        File.WriteAllText(file, code);
+                    }
+                })
+                .At(6700, "close and open once more", r => r.Reopen(Environment))
+                .At(6800, "press Load", r => r.Probe.PressLoad())
+                .At(9000, "nothing is new now", r =>
                 {
                     var contoso = r.Probe.Row(Contoso);
                     r.Check(contoso != null && contoso.Checked, Contoso + " should be ticked a third time");
@@ -156,6 +179,18 @@ namespace PluginStepCodegen.SlowHarness
                         "everything on the class list was there last time; none of it should be marked new");
                     r.Check(!r.Probe.Status.Contains("new"),
                         "the status line should count nothing new, and reads \"" + r.Probe.Status + "\"");
+                })
+                // A beat of its own and well after the load: the preview waits for the classes,
+                // which on this third opening can take longer than the beat above allows.
+                .At(11500, "read the mode", r =>
+                {
+                    // The files carry nothing now, so the remembered mode is all there is to go by.
+                    r.Check(r.Probe.CommentMode.Checked && !r.Probe.AttributeMode.Checked,
+                        "with nothing in the files, the remembered summary comment should be the mode");
+                    r.Check(!r.Probe.ScanStatus.Contains("mode set from the files"),
+                        "the files chose nothing, and the scan line should not say they did");
+                    r.Check(r.Probe.Preview.Contains("Register:") && !r.Probe.Preview.Contains("[Step("),
+                        "the preview should show the comment and only the comment");
                 });
         }
 

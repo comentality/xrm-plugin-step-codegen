@@ -237,6 +237,16 @@ namespace PluginStepCodegen
         /// </summary>
         private bool _restoringMode;
 
+        /// <summary>
+        /// The folder whose files last decided the mode. Asked once per folder, on the first
+        /// scan that finds any output in it: a rescan of the same folder - after a write, or a
+        /// tick - must not flip back a mode somebody chose in order to turn the files over.
+        /// </summary>
+        private string _modeReadFrom;
+
+        /// <summary>What the scan status line adds when the files decided the mode.</summary>
+        private string _modeNote;
+
         /// <summary>Where each class's block sits in the preview, while the preview is the classes.</summary>
         private readonly Dictionary<Guid, KeyValuePair<int, int>> _previewBlocks = new Dictionary<Guid, KeyValuePair<int, int>>();
         private Guid _previewMarked;
@@ -650,6 +660,10 @@ namespace PluginStepCodegen
                     return;
                 }
 
+                // Chosen by hand now: the note about the files having chosen it is over, and a
+                // later scan of this folder must not choose again over the person.
+                _modeNote = null;
+                _modeReadFrom = _txtFolder.Text.Trim();
                 RenderScan();
                 SaveMemory();
             };
@@ -1486,6 +1500,10 @@ namespace PluginStepCodegen
                         {
                             _restoringMode = false;
                         }
+
+                        // The handler was held off, so what follows from the mode - the preview
+                        // and the definitions button - is asked for here.
+                        UpdateButtonState();
                     }
                 }
             }
@@ -2486,6 +2504,7 @@ namespace PluginStepCodegen
                         _folderThere = t.IsFaulted || t.Result.There;
                         _scan = t.IsFaulted ? null : t.Result.Scan;
 
+                        ReadModeFromFiles();
                         RenderScan();
                         if (t.IsFaulted)
                         {
@@ -2498,6 +2517,78 @@ namespace PluginStepCodegen
                     // The handle went away between the check and the call: nobody to tell.
                 }
             });
+        }
+
+        /// <summary>
+        /// The first scan of a folder that finds this tool's output in it sets the mode to
+        /// what most of its classes carry, so the tool opens on the mode the code is in rather
+        /// than one press from turning every file over. The remembered mode stands when the
+        /// files carry nothing or are evenly split. Only the classes on the list count, which
+        /// are the ones a Write would touch.
+        /// </summary>
+        private void ReadModeFromFiles()
+        {
+            var scan = _scan;
+            if (scan == null || string.Equals(_modeReadFrom, scan.Folder, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _modeNote = null;
+            int attributes = 0, comments = 0;
+            foreach (ListViewItem item in _lvTypes.Items)
+            {
+                var type = (PluginTypeInfo)item.Tag;
+                ClassMatch match;
+                if (!scan.Matches.TryGetValue(type.Id, out match) || match.Kind != MatchKind.Found)
+                {
+                    continue;
+                }
+
+                switch (CodeFileWriter.Carried(match.Code, type.ClassName))
+                {
+                    case CodeFileWriter.CarriedOutput.Attributes: attributes++; break;
+                    case CodeFileWriter.CarriedOutput.Comment: comments++; break;
+                }
+            }
+
+            if (attributes == 0 && comments == 0)
+            {
+                // Nothing to go by yet - a new project, or the assemblies that have output are
+                // still loading. The next scan asks again.
+                return;
+            }
+
+            _modeReadFrom = scan.Folder;
+            if (attributes == comments)
+            {
+                return;
+            }
+
+            var comment = comments > attributes;
+            if (comment == _rbComment.Checked)
+            {
+                return;
+            }
+
+            _restoringMode = true;
+            try
+            {
+                _rbComment.Checked = comment;
+                _rbAttributes.Checked = !comment;
+            }
+            finally
+            {
+                _restoringMode = false;
+            }
+
+            _modeNote = comment
+                ? "mode set from the files: summary comment"
+                : "mode set from the files: Xrm Tools attributes";
+
+            // The handler was held off, so what follows from the mode - the preview and the
+            // definitions button - is asked for here. The marks are drawn by the caller.
+            UpdateButtonState();
         }
 
         /// <summary>
@@ -2549,7 +2640,7 @@ namespace PluginStepCodegen
                     .Count(t => scan.Matches.ContainsKey(t.Id) && scan.Matches[t.Id].Kind == MatchKind.Ambiguous);
             _chkWriteAmbiguous.Visible = ambiguities > 0;
 
-            _lblScanStatus.Text = ScanSummary();
+            _lblScanStatus.Text = ScanSummary() + (_modeNote == null ? string.Empty : " · " + _modeNote);
             UpdateButtonState();
         }
 
