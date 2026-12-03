@@ -29,3 +29,6 @@ tests/.slow/
 
 # The readings profile.ps1 compares, rewritten on every run.
 tests/.profile/
+
+# A throwaway copy of the fixtures for testing by hand, its own git repo so a Write shows as a diff.
+tests/.manual/
