@@ -3097,7 +3097,7 @@ namespace PluginStepCodegen
             WorkAsync(new WorkAsyncInfo
             {
                 Message = "Looking for " + AttributeDefinitions.FileName + "...",
-                Work = (worker, args) => args.Result = File.Exists(target),
+                Work = (worker, args) => args.Result = AttributeDefinitions.StateOf(target),
                 PostWorkCallBack = args =>
                 {
                     if (IsDisposed)
@@ -3113,10 +3113,27 @@ namespace PluginStepCodegen
                         return;
                     }
 
-                    if ((bool)args.Result)
+                    var state = (AttributeDefinitions.FileState)args.Result;
+
+                    // Already right: nothing to ask and nothing to write, so the file keeps its
+                    // date and git sees no change.
+                    if (state == AttributeDefinitions.FileState.Current)
+                    {
+                        _previewBlocks.Clear();
+                        _previewMarked = Guid.Empty;
+                        CsSyntaxHighlighter.Apply(_txtPreview, AttributeDefinitions.Source);
+                        MessageBox.Show(
+                            target + Environment.NewLine + Environment.NewLine
+                            + "is already up to date. Nothing was written.",
+                            "Attribute definitions up to date", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    }
+
+                    if (state == AttributeDefinitions.FileState.Different)
                     {
                         var overwrite = MessageBox.Show(
-                            AttributeDefinitions.FileName + " already exists in that folder." + Environment.NewLine
+                            AttributeDefinitions.FileName + " already exists in that folder and differs from "
+                            + "this version." + Environment.NewLine
                             + "Overwrite it?",
                             "File exists", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
 

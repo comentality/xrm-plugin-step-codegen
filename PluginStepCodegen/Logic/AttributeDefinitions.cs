@@ -33,5 +33,35 @@ namespace PluginStepCodegen.Logic
                 }
             }
         }
+
+        public enum FileState
+        {
+            Missing,
+            Current,
+            Different
+        }
+
+        /// <summary>
+        /// Whether the file at <paramref name="path"/> is absent, already says what
+        /// <see cref="Source"/> says, or says something else. Line endings and a byte order
+        /// mark do not count as different: git rewrites both on checkout, and rewriting the
+        /// file over them would only leave a change for somebody to wonder about.
+        /// </summary>
+        public static FileState StateOf(string path)
+        {
+            if (!File.Exists(path))
+            {
+                return FileState.Missing;
+            }
+
+            return string.Equals(Normalize(File.ReadAllText(path)), Normalize(Source), System.StringComparison.Ordinal)
+                ? FileState.Current
+                : FileState.Different;
+        }
+
+        private static string Normalize(string text)
+        {
+            return text.Replace("\r\n", "\n").TrimStart('﻿');
+        }
     }
 }
