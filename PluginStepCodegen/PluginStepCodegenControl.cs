@@ -3027,8 +3027,22 @@ namespace PluginStepCodegen
             WorkAsync(new WorkAsyncInfo
             {
                 Message = "Writing " + types.Count + (types.Count == 1 ? " class..." : " classes..."),
+                // Said per class rather than once, because on a disk an antivirus is reading
+                // behind the tool a hundred classes take long enough to look like a hang.
                 Work = (worker, args) => args.Result = SourceWriter.Write(
-                    folder, types, writeAmbiguous, compose),
+                    folder, types, writeAmbiguous, compose,
+                    (done, total, name) => worker.ReportProgress(
+                        total == 0 ? 0 : done * 100 / total,
+                        name == null
+                            ? "Reading the folder..."
+                            : "Writing " + (done + 1) + " of " + total + "..." + Environment.NewLine + name)),
+                ProgressChanged = step =>
+                {
+                    if (!IsDisposed)
+                    {
+                        SetWorkingMessage((string)step.UserState, 340, 150);
+                    }
+                },
                 PostWorkCallBack = args =>
                 {
                     if (IsDisposed)

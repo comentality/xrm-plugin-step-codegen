@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Write to Files now shows which class it is on while it works, not just a box that says Writing.**
+  The progress box says when it is reading the folder, then counts "Writing 37 of 100" with the
+  class name, so a slow disk or a busy virus scanner no longer looks like a hang.
+
 ## 1.4.1
 
 - **An About button says which build you have, where the tool lives, and how to tell us what is wrong.**

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace PluginStepCodegen.Logic
@@ -74,14 +75,25 @@ namespace PluginStepCodegen.Logic
         /// <summary>
         /// <paramref name="output"/> is asked per class rather than passed in, because what
         /// a class is given depends on the output mode and that is the caller's to decide.
+        ///
+        /// <paramref name="progress"/>, when given, hears (done, total, class) before each class
+        /// is taken on, and (0, total, null) before the folder is read - which on a slow or
+        /// scanned disk is a good part of the wait, and should not look like a hang.
         /// </summary>
         public static WriteReport Write(
             string folder,
             IEnumerable<PluginTypeInfo> types,
             bool writeAmbiguous,
-            Func<PluginTypeInfo, ClassOutput> output)
+            Func<PluginTypeInfo, ClassOutput> output,
+            Action<int, int, string> progress = null)
         {
-            return Write(SourceIndex.Build(folder), types, writeAmbiguous, output);
+            var list = types.ToList();
+            if (progress != null)
+            {
+                progress(0, list.Count, null);
+            }
+
+            return Write(SourceIndex.Build(folder), list, writeAmbiguous, output, progress);
         }
 
         /// <summary>
@@ -92,13 +104,23 @@ namespace PluginStepCodegen.Logic
             SourceIndex index,
             IEnumerable<PluginTypeInfo> types,
             bool writeAmbiguous,
-            Func<PluginTypeInfo, ClassOutput> output)
+            Func<PluginTypeInfo, ClassOutput> output,
+            Action<int, int, string> progress = null)
         {
             var report = new WriteReport();
             var folder = index.Folder;
+            var list = types.ToList();
+            var done = 0;
 
-            foreach (var type in types)
+            foreach (var type in list)
             {
+                if (progress != null)
+                {
+                    progress(done, list.Count, type.ClassName);
+                }
+
+                done++;
+
                 try
                 {
                     List<string> ambiguous;
