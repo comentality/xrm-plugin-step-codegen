@@ -566,6 +566,7 @@ namespace PluginStepCodegen
             _txtFolder.TextChanged += (s, e) =>
             {
                 UpdateButtonState();
+                RequestFit();
                 _scanSettled.Stop();
                 _scanSettled.Start();
             };
@@ -960,7 +961,8 @@ namespace PluginStepCodegen
             base.OnLoad(e);
             LaySplitters();
             RenderPreview();
-            RequestFit();
+            // Fit now rather than a tick later, or the opening distances flash first.
+            FitPanes();
         }
 
         protected override void OnSizeChanged(EventArgs e)
@@ -1210,6 +1212,25 @@ namespace PluginStepCodegen
             list.EndUpdate();
         }
 
+        /// <summary>
+        /// What the source folder row needs to show its whole path: the label, the path, and
+        /// Browse. An empty or short path is given room for an ordinary one, so the box reads as
+        /// a field to fill in rather than a sliver.
+        /// </summary>
+        private int MeasureFolderRow()
+        {
+            const string Typical = @"C:\Users\someone\source\repos\Plugins";
+            var path = _txtFolder.Text.Trim();
+            var flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+            var most = new Size(int.MaxValue, int.MaxValue);
+            var label = TextRenderer.MeasureText("Source folder:", Font, most, flags).Width;
+            var text = TextRenderer.MeasureText(path.Length > Typical.Length ? path : Typical, _txtFolder.Font, most, flags).Width;
+
+            // Toolbar padding 5 + 5, label margin 6, box margin 6, the box's border and inner
+            // margins, and a little slack so the caret never clips the last letter.
+            return 10 + label + 6 + text + 16 + 6 + _btnBrowse.Width;
+        }
+
         /// <summary>The preview's longest line, and what the box around it adds.</summary>
         private int MeasurePreview()
         {
@@ -1249,7 +1270,10 @@ namespace PluginStepCodegen
             if (!_splittersLaid) return;
 
             _leftNatural = Math.Max(MeasureList(_lvAssemblies), MeasureList(_lvTypes));
-            _sourceNatural = MeasureList(_lvSource);
+            // The folder row counts as content too: before anything has loaded the list is empty,
+            // and a column fitted to nothing left the path - the one thing to fill in first -
+            // showing "C:\User".
+            _sourceNatural = Math.Max(MeasureList(_lvSource), MeasureFolderRow());
             if (_previewChanged)
             {
                 _previewChanged = false;
@@ -1265,6 +1289,14 @@ namespace PluginStepCodegen
             {
                 room -= _rightSplit.SplitterWidth;
                 room -= Math.Max(_rightSplit.Panel2MinSize, Math.Min(_previewNatural, room / 3));
+            }
+
+            // Until the assemblies are listed, the left lists have nothing to show and the source
+            // folder is the thing to fill in, so the source column is served first and the left
+            // pane gets what remains, down to its minimum.
+            if (_lvAssemblies.Items.Count == 0 && !_leftPin.HasValue)
+            {
+                left = Math.Max(_mainSplit.Panel1MinSize, Math.Min(left, room - source));
             }
 
             var over = left + source - room;

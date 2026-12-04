@@ -16,6 +16,12 @@
   that environment. It used to open on attributes every time, which, now that a write
   replaces the other mode, would turn every ticked file over after one careless press.
   Switching by hand is never overruled by a later scan of the same folder.
+- **Before anything is loaded, the source folder box gets the room to show its whole path.**
+  The empty assembly lists used to keep their width and squeeze the path down to "C:\User".
+  Until assemblies are listed, the source column is sized first and the left pane takes what
+  is left; once they load, the panes share the window by what they hold, as before.
+
+  ![The source folder row with its full path showing](assets/changelog-folder-first.png)
 
 - **Write to Files now shows which class it is on while it works, not just a box that says Writing.**
   The progress box says when it is reading the folder, then counts "Writing 37 of 100" with the
