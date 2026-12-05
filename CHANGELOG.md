@@ -1,6 +1,6 @@
 ﻿# Changelog
 
-## Unreleased
+## 1.5.0
 
 - **Every assembly on screen now gets its Source numbers, read quietly in the background after Load.**
   Only ticked assemblies used to have them. The rows the switches and the filter show are read
