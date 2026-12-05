@@ -1,6 +1,6 @@
 # Design
 
-## New-assembly cue and background source stats (designed 2026-12-05, not built)
+## New-assembly cue and background source stats (designed and built 2026-12-05)
 
 Two complaints from using the tool:
 
@@ -169,6 +169,47 @@ The tag gets a cropped shot for the changelog.
   screen) and the new mark.
 - `tests/README.md`: the scenario table.
 - `CHANGELOG.md` under Unreleased, with a bolded lead and a shot for each visible change.
+
+### As built
+
+Built as designed, except where this list says otherwise.
+
+- **Cancel and a failed tick.** A ticked assembly whose fetch was cancelled or failed goes into
+  `_calledOff`. Neither lane asks for it again until it is ticked again, so the survey does not
+  quietly re-ask what somebody called off. The lane then carries on with the survey: only Load,
+  Refresh and `Dispose` cancel a survey chunk, as designed. A failed tick also puts `?` in its
+  cell, whose tip then says to untick and tick it again.
+- **Kicking the survey.** A switch or a filter change restarts the same 120 ms wait a tick does,
+  `_checkSettled`. A tick in the same moment therefore still goes first. Only a tick rebuilds the
+  class list (`_settleRenders`). A landing survey chunk rebuilds it only if a ticked row rode
+  along; otherwise it rescans and redraws the numbers, so scroll and selection survive.
+- **No survey without a connection or a list.** `SurveyTargets` is empty while `Service` is null
+  or nothing has loaded, which keeps the UI harness shots free of `?`.
+- **The smear.** Rather than invalidating the tag's old and new rectangles, any message that moves
+  the rows (`WM_VSCROLL`, `WM_MOUSEWHEEL`, `WM_KEYDOWN`, `WM_SIZE`, `LVN_ENDSCROLL`) invalidates the
+  whole list. The double buffer was already on for all three lists. Without this, a wheel notch
+  leaves nothing pending: the rows and the tag move as pixels and nothing repaints them.
+- **The scan** runs as soon as anything has been fetched, an empty assembly included, so the
+  findings can say "still loading" from the first chunk on. `StateOf` now runs once per matched
+  class per render into `_writeStates`, and the panes read it. Before, every listed class was
+  computed twice, so for a list of ticked classes the cost is about what it was. It now also
+  covers surveyed classes. `perf.ps1` passes every budget at the three sizes and at 4000 files
+  with 300 classes (scan 0.70 s in the background, render 37 ms). Rescans are not debounced
+  across chunks, since chunks land seconds apart, so a list read in ten chunks scans ten times
+  in the background.
+- **Unread classes** from an assembly not fetched this session are carried forward as they are.
+  One whose assembly was fetched and no longer lists it lingers as a dead id, which is harmless.
+- **The assembly tip** names new classes ("1 class new since last time") only for an assembly
+  that is not new itself.
+- **Hover acknowledgement** is wired through `CellTips.Shown` but not yet exercised: the bench
+  windows are off screen and `CellTips` reads the real pointer, so it waits for a manual check
+  (tests/README.md, "The assembly list"). Ticking and selecting are covered by the memory
+  scenario.
+- **Upgrading** from v1.4.1 memory needs nothing: it already saved `FetchedAssemblies`, and a
+  class is only new against an assembly in that list, so the survey's first read of a row
+  nobody ticked marks none of its classes. The missing `Unread*` lists read as empty.
+- **The tag** is centred on the edge. `MarkedListView.TagCount`, `TagBounds` and `ShowNextTagged`
+  are public for the UI harness.
 
 ### Parked
 

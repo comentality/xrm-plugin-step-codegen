@@ -360,7 +360,12 @@ checked.
 | `error-under-latency` | A timeout is readable after the dialog is gone, and is not remembered as an answer. |
 | `load-fails` | A load that times out gives Load and Refresh back. The flag that holds them down for the duration has to come up on the failure path too, or one timeout bricks the tab. |
 | `write-fails` | A write that throws — the source folder taken away underneath it — releases the folder and notices it is gone. |
-| `memory` | The tool is closed and opened again on the same environment, twice, with a class and an assembly registered in between. The second opening starts with the ticks, the unticked class and the folder of the first, and marks the two newcomers; the third has nothing to mark. |
+| `memory` | The tool is closed and opened again on the same environment, twice, with a class and two assemblies registered in between. The second opening starts with the ticks, the unticked class and the folder of the first, marks the three newcomers, leads the status line with the count, and counts the new class in its assembly's tip; it ticks one new assembly and selects the new class. The third opening marks only the assembly that was left alone. |
+| `survey-yields-to-tick` | A tick made while a background survey chunk is out goes next, ahead of the survey's next chunk; Write is live as soon as its classes land, with the survey still going; and the rows nobody ticked end up with Source numbers. |
+| `survey-fails-quietly` | A survey chunk that times out raises no dialog: its rows read `?`, the status line says `not read`, and the lane does not retry them in a loop. A tick retries one out loud, with a dialog when that fails too. |
+| `survey-close` | Closing the tab while a survey chunk is out throws nothing, and calls off the chunk's later round trips. |
+| `survey-refresh` | A survey chunk overtaken by Refresh is dropped and its later round trips called off; the refresh's own answer is the one kept. |
+| `survey-findings-wait` | "In folder, not registered" says *still loading* until the survey's last chunk lands, and then leaves out a class registered by an assembly nobody ticked. |
 
 The first eight failed against the code that prompted them, which is why they exist. The next
 two never did: they pin two paths where a flag not cleared means a button dead for the rest of
@@ -370,6 +375,17 @@ scenario written against code that already passes, because one that cannot fail 
 one that is not there. `memory` is not a slow-link question at all; it is here because the
 memory is written and read back inside the same async callbacks the rest of the suite watches,
 and because this bench is the one that can open the tool twice. It was checked the same way.
+
+The five `survey-*` scenarios were written before the background survey and all failed
+against the code before it; `survey-close` also goes red with the survey's cancel taken out
+of `Dispose`. The survey reads every row on screen right after Load, so a scenario about the
+*ticked* lane - the panel, Cancel, the error dialog, one question per tick - would otherwise
+find its assembly already read. Those scenarios type a filter that matches nothing before
+Load, then in one beat retype it to a single assembly and tick it. The filter and the tick
+wait for the same pause, so the tick is asked for first and goes down the ticked lane alone.
+
+Hovering is not covered: the cell tips read the real pointer, and these windows are off
+screen. That a hover acknowledges a new row is checked by hand.
 The exit code is the number of scenarios with findings, and `report.txt` beside the shots holds
 the same lines the console printed.
 
@@ -508,6 +524,23 @@ Things worth doing to the list once it is loaded:
   the list and stay ticked - their classes are still there under their own headings, and
   the status line says `· 3 out of view`. A switch hides exactly as the filter box does,
   and neither ever unticks anything.
+- Press **Load Assemblies** with a source folder chosen and tick nothing. Both rows fill in
+  their Source numbers on their own a moment later. Turn **Managed** on and the three
+  managed rows follow: `Contoso.Crm.CustomerService.Plugins` with its numbers,
+  `Contoso.Crm.CustomerService.Orphan.Plugins` all `not found`, and
+  `Contoso.Crm.CustomerService.Empty.Plugins` reading `—`.
+- Register a new assembly, reopen the tool and press **Load Assemblies** without hovering,
+  selecting or ticking the new row. It is marked new; scroll it out of sight and a
+  `↓ 1 new` tag sits at the bottom of the list. Reopen again: still new. Now hover it until
+  its tooltip shows, and reopen once more: it is not.
+
+`ui.ps1 -Cue` checks the tag without an environment: a new row below the fold, the tag
+showing, a click on it bringing the row into view without selecting or focusing anything,
+the tag gone, the status line leading with `1 new`, and `Managed (1 · 1 new)`. A smear
+cannot be photographed there - the shot is `PrintWindow`, which has the window paint itself
+afresh - so it checks the cause instead: straight after a wheel notch with the tag up, the
+whole list is waiting to be repainted. That check goes red with the tag's invalidation
+taken out. The tag is cropped to `<shot>.cue.png` for the changelog.
 
 ## The class list and the preview
 

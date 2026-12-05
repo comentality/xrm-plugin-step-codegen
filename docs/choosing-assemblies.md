@@ -17,10 +17,11 @@ you are about to write to.
 
 ## The two switches
 
-Each carries a count of what it is holding back, so the list is never quietly short:
+Each carries a count of what it is holding back, so the list is never quietly short, and
+says so when what it holds back includes something [new](#what-is-remembered):
 
 ```
-[Load Assemblies]  ☐ Microsoft's (65)  ☐ Managed (3)
+[Load Assemblies]  ☐ Microsoft's (65)  ☐ Managed (3 · 1 new)
 ```
 
 **Microsoft's** — the first party assemblies. They are told apart by their **strong name
@@ -73,15 +74,32 @@ rows are ticked it goes indeterminate rather than checked.
 The assembly's share of what the source folder scan found, as `matched/total` and the worst
 thing among them — `8/8`, `7/8 · 1 not found`, `6/8 · 2 ambiguous`, `8/8 · 1 stale`. Green
 means there is nothing to say, amber that something needs a decision, red that a class has
-no file at all. Hovering the row gives the whole breakdown rather than the worst of it.
+no file at all. Hovering the cell gives the whole breakdown rather than the worst of it.
 
-Three of its states are empty rather than a count, and the row's tooltip says which:
+**Every row on screen gets its numbers, ticked or not.** After **Load Assemblies**, the tool
+reads the classes of the rows the switches and the filter show, ten assemblies at a time,
+in the background: no panel, no dialog, nothing to wait for. A tick always goes first — one
+made while a batch is out waits for that batch only, and **Write** never waits for rows you
+did not tick. Turning a switch on or clearing the filter lets the newly shown rows into the
+next batch. Rows the switches or the filter hide are never read.
+
+Reading the rows nobody ticked also settles the folder's other question: a class in your
+folder registered by an assembly you did not tick is no longer reported as **In folder, not
+registered**. That group, and **Registered, no steps**, say *still loading* until the last
+batch is in.
+
+Four of its states are not a count, and the cell's tooltip says which:
 
 | Cell | Means |
 |---|---|
-| *(blank)* | Not ticked yet, or no source folder chosen |
-| `…` | Its classes are still being read |
+| *(blank)* | Not read yet, or no source folder chosen |
+| `…` | Its classes are being read |
 | `—` | Registered, but no step is registered against anything in it |
+| `?` | Its classes could not be read; the tooltip says why. Tick it to try again |
+
+A batch that fails shows no dialog, since nobody asked for it; its rows read `?` and the
+status line ends in `· 4 not read`. They are not asked for again until ticked — the tick
+retries out loud, with a dialog if it fails a second time — or until **Refresh**.
 
 ## Isolation
 
@@ -105,11 +123,18 @@ you go rather than when the tab closes, so a crash costs nothing.
 
 Anything on either list that was not there the last time you had the environment open is
 **marked with a small green sparkle** after its name, with the reason in the row's tooltip
-and a count on the status line:
+and a count at the front of the status line, where cutting the line short never reaches it:
 
 ```
-3 assemblies · 6 of 6 classes · 1 new
+1 new · 3 assemblies · 6 of 6 classes
 ```
+
+A new row scrolled out of sight gets a green **`↓ 1 new`** tag at the bottom edge of its
+list, or **`↑ 1 new`** at the top for one scrolled past. Clicking the tag brings the nearest
+one into view without selecting or ticking anything; clicking again walks on to the next.
+The class list has the same tag for new classes.
+
+![The new-row tag at the bottom of the assembly list](../assets/changelog-new-tag.png)
 
 For assemblies that means any row the environment lists now and did not list then. For
 classes it means one you had not seen, in an assembly whose classes you had looked at
@@ -117,9 +142,18 @@ before — or in an assembly that is itself new. Ticking an assembly for the fir
 not mark its whole group; every class in it is unseen, and marking them all would say
 nothing.
 
-The count is of rows on screen, so it always matches what a scroll would find. A new
-assembly behind the **Managed** switch is counted once the switch is on, and not before.
-The marks stay for the session, and are gone the next time you open the environment.
+Since every row on screen is read, a class added to an assembly you never ticked is new
+too, from the second time you open the environment. Its row is in no list, so the
+assembly's tooltip says it instead: `1 class new since last time`.
+
+The status line counts rows on screen, so it always matches what a scroll would find. A new
+assembly behind a switch is counted on the switch while the switch is off.
+
+**A row stays new until you have seen it.** An assembly counts as seen once you tick it,
+select it, or hover it long enough for its tooltip; a class once you select it or hover it.
+Until then it is marked new again every time you open the environment, so a mark missed in
+one session is not lost. Once seen, the mark stays for the rest of the session and is gone
+the next time.
 
 One file per environment, beside the tool's other settings in XrmToolBox's settings folder,
 named `PluginStepCodegen_memory-<environment>.xml`. Delete it to forget an environment.
