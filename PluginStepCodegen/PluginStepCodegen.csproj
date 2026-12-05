@@ -14,7 +14,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="XrmToolBoxPackage" Version="1.2025.7.71">
+    <PackageReference Include="XrmToolBoxPackage" Version="1.2025.10.74">
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <!-- XrmToolBoxPackage is compiled against a newer McTools.Xrm.Connection than its
+         nuspec asks for, and NuGet takes the lowest version allowed: name it here. -->
+    <PackageReference Include="MscrmTools.Xrm.Connection" Version="1.2025.9.64">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
   </ItemGroup>
