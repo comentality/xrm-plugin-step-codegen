@@ -62,6 +62,9 @@ rows marked new that were not acknowledged.
   `_newAssemblies` argues. Acknowledgement only decides whether the row is new again next
   session.
 - An unread id is dropped once the environment no longer lists it.
+- Both lists' tooltips now go through `CellTips`, which landed on main on 2026-12-05 from
+  another session. "Hovered" means `CellTips` showed that row's first-cell tip, so it needs a
+  small event for that.
 
 ### 2. Source stats for every row on screen
 
