@@ -24,6 +24,7 @@
 - Selecting a class also highlights the assembly it came from.
 - Write to Files now shows which class it is on while it works, not just a box that says Writing.
 - Create Attribute Definitions File leaves an up-to-date file alone instead of asking to overwrite it.
+- Plugin Step Codegen now needs XrmToolBox 1.2025.10 or later, the version it is built against.
 Full changelog, with screenshots: https://github.com/comentality/xrm-plugin-step-codegen/releases/tag/v1.5.0
 
 v1.4.1
@@ -72,7 +73,7 @@ v1.0.0
     <tags>XrmToolBox Dynamics365 CRM PowerPlatform Dataverse Plugin Registration Documentation Codegen XrmTools</tags>
     <dependencies>
       <group targetFramework=".NETFramework4.8">
-        <dependency id="XrmToolBox" version="1.2025.7.71" />
+        <dependency id="XrmToolBox" version="1.2025.10.74" />
       </group>
     </dependencies>
   </metadata>
