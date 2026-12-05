@@ -513,11 +513,11 @@ namespace PluginStepCodegen
                 MultiSelect = true,
                 CheckBoxes = true,
                 HideSelection = false,
-                // The rows carry the namespace the class name was trimmed from, which a ListView
-                // shows only when asked.
-                ShowItemToolTips = true,
                 Font = _listFont
             };
+            // The name carries the namespace it was trimmed from and the file it was matched to;
+            // the Source cell says what a Write would do there, and only that.
+            new CellTips(_lvTypes);
             _lvTypes.Columns.Add("Plugin Class");
             _lvTypes.Columns.Add("Steps", -1, HorizontalAlignment.Right);
             _lvTypes.Columns.Add("Source");
@@ -617,9 +617,11 @@ namespace PluginStepCodegen
                 FullRowSelect = true,
                 MultiSelect = false,
                 HideSelection = false,
-                ShowItemToolTips = true,
                 Font = _listFont
             };
+            // The path is not repeated while it is in plain sight; the State cell says what a
+            // Write would do there, and only that.
+            new CellTips(_lvSource);
             _lvSource.Columns.Add("Local source");
             _lvSource.Columns.Add("State");
             HugContent(_lvSource);
@@ -2694,13 +2696,13 @@ namespace PluginStepCodegen
             {
                 var type = (PluginTypeInfo)item.Tag;
                 ClassMatch match;
-                string glyph = string.Empty, words = string.Empty, detail = null;
+                string glyph = string.Empty, words = string.Empty, detail = null, file = null;
                 var color = SystemColors.GrayText;
                 bool stale;
 
                 if (scan != null && scan.Matches.TryGetValue(type.Id, out match))
                 {
-                    Describe(type, match, out glyph, out words, out detail, out color, out stale);
+                    Describe(type, match, out glyph, out words, out detail, out file, out color, out stale);
                     if (stale)
                     {
                         _staleTypes.Add(type.Id);
@@ -2710,7 +2712,8 @@ namespace PluginStepCodegen
                 var cell = item.SubItems[2];
                 cell.Text = glyph.Length == 0 ? string.Empty : glyph + " " + words;
                 cell.ForeColor = color;
-                item.ToolTipText = (detail == null ? type.TypeName : type.TypeName + "\r\n" + detail)
+                cell.Tag = detail;
+                item.ToolTipText = (file == null ? type.TypeName : type.TypeName + "\r\n" + file)
                     + (_newTypes.Contains(type.Id) ? "\r\n" + NewNote : string.Empty)
                     + ProfiledNote(type.Steps.Where(s => s.IsProfiled).ToList());
             }
@@ -2733,9 +2736,10 @@ namespace PluginStepCodegen
 
         /// <summary>One class's verdict, in every voice that reports it.</summary>
         private void Describe(PluginTypeInfo type, ClassMatch match, out string glyph, out string words,
-            out string detail, out Color color, out bool stale)
+            out string detail, out string file, out Color color, out bool stale)
         {
             stale = false;
+            file = null;
             switch (match.Kind)
             {
                 case MatchKind.NotFound:
@@ -2755,31 +2759,31 @@ namespace PluginStepCodegen
 
                 default:
                     var state = StateOf(type, match.Code);
-                    var file = Relative(_scan.Folder, match.File);
+                    file = Relative(_scan.Folder, match.File);
                     stale = state == CodeFileWriter.WriteState.Stale || state == CodeFileWriter.WriteState.OtherMode;
                     if (state == CodeFileWriter.WriteState.OtherMode)
                     {
                         glyph = GlyphStale;
                         words = _rbAttributes.Checked ? "has comment" : "has attributes";
-                        detail = file + (_rbAttributes.Checked
-                            ? "\r\nHas the summary comment. Write replaces it with Xrm Tools attributes."
-                            : "\r\nHas Xrm Tools attributes. Write replaces them with the summary comment.");
+                        detail = _rbAttributes.Checked
+                            ? "Write will replace Summary Comment with Xrm Tools attributes."
+                            : "Write will replace Xrm Tools attributes with Summary Comment.";
                         color = GlyphAmber;
                     }
                     else if (stale)
                     {
                         glyph = GlyphStale;
                         words = "stale";
-                        detail = file + "\r\nHas this tool's output, but it no longer matches the registration.";
+                        detail = "Has this tool's output, but it no longer matches the registration.";
                         color = GlyphAmber;
                     }
                     else
                     {
                         glyph = GlyphFound;
                         words = state == CodeFileWriter.WriteState.Current ? "current" : "found";
-                        detail = file + (state == CodeFileWriter.WriteState.Current
-                            ? "\r\nAlready says exactly what the registration says."
-                            : "\r\nNothing written yet.");
+                        detail = state == CodeFileWriter.WriteState.Current
+                            ? "Already says exactly what the registration says."
+                            : "Nothing written yet.";
                         color = GlyphGreen;
                     }
 
@@ -2954,19 +2958,21 @@ namespace PluginStepCodegen
 
                 foreach (var v in matched)
                 {
-                    string glyph, words, detail;
+                    string glyph, words, detail, file;
                     Color color;
                     bool isStale;
-                    Describe(v.Type, v.Match, out glyph, out words, out detail, out color, out isStale);
+                    Describe(v.Type, v.Match, out glyph, out words, out detail, out file, out color, out isStale);
 
                     var item = new ListViewItem(Relative(scan.Folder, v.Match.File),
                         isStale ? groupStale : groupMatched)
                     {
                         Tag = v.Type.Id,
-                        ToolTipText = v.Type.TypeName + "\r\n" + detail,
+                        ToolTipText = v.Type.TypeName,
                         UseItemStyleForSubItems = false
                     };
-                    item.SubItems.Add(words).ForeColor = color;
+                    var state = item.SubItems.Add(words);
+                    state.ForeColor = color;
+                    state.Tag = detail;
                     _lvSource.Items.Add(item);
                 }
 
@@ -2976,10 +2982,12 @@ namespace PluginStepCodegen
                     {
                         Tag = v.Type.Id,
                         ForeColor = GlyphRed,
-                        ToolTipText = v.Type.TypeName + "\r\nNo .cs file under the source folder declares this class.",
+                        ToolTipText = v.Type.TypeName,
                         UseItemStyleForSubItems = false
                     };
-                    item.SubItems.Add("no file").ForeColor = GlyphRed;
+                    var state = item.SubItems.Add("no file");
+                    state.ForeColor = GlyphRed;
+                    state.Tag = "No .cs file under the source folder declares this class.";
                     _lvSource.Items.Add(item);
                 }
 
@@ -3001,7 +3009,6 @@ namespace PluginStepCodegen
                         {
                             Tag = v.Type.Id,
                             ForeColor = SystemColors.GrayText,
-                            ToolTipText = candidate,
                             UseItemStyleForSubItems = false
                         };
                         row.SubItems.Add(string.Empty);
@@ -3015,14 +3022,15 @@ namespace PluginStepCodegen
                         local.Stepless ? groupStepless : groupUnregistered)
                     {
                         ForeColor = SystemColors.GrayText,
-                        ToolTipText = local.ClassName + "\r\n" + (local.Stepless
-                            ? "Registered as a plugin type, with no step registered against it. "
-                              + "There is nothing to document until there is a step."
-                            : "Implements IPlugin, directly or through a base, "
-                              + "but nothing among the fetched assemblies registers it."),
                         UseItemStyleForSubItems = false
                     };
-                    item.SubItems.Add(local.ClassName).ForeColor = SystemColors.GrayText;
+                    var state = item.SubItems.Add(local.ClassName);
+                    state.ForeColor = SystemColors.GrayText;
+                    state.Tag = local.Stepless
+                        ? "Registered as a plugin type, with no step registered against it. "
+                          + "There is nothing to document until there is a step."
+                        : "Implements IPlugin, directly or through a base, "
+                          + "but nothing among the fetched assemblies registers it.";
                     _lvSource.Items.Add(item);
                 }
             }
@@ -3357,9 +3365,8 @@ namespace PluginStepCodegen
                     if (state == AttributeDefinitions.FileState.Different)
                     {
                         var overwrite = MessageBox.Show(
-                            AttributeDefinitions.FileName + " already exists in that folder and differs from "
-                            + "this version." + Environment.NewLine
-                            + "Overwrite it?",
+                            "Modified version of " + AttributeDefinitions.FileName + " already exists in that folder."
+                            + Environment.NewLine + "Overwrite it?",
                             "File exists", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
 
                         if (overwrite != DialogResult.Yes)

@@ -27,13 +27,19 @@
   back. The ticks still wait for Load, since they need the assembly list.
 
   ![Folder and mode restored before Load](assets/changelog-restored-on-open.png)
+- **Tooltips now answer for the cell under the pointer and no longer repeat a path already in sight.**
+  The state cell in both class lists says only what a Write would do there, such as "Write will
+  replace Summary Comment with Xrm Tools attributes." The class name carries the full name and,
+  in the left pane, the file it was matched to; a path in the middle pane shows in a tooltip
+  only when it is cut short.
 
 - **Write to Files now shows which class it is on while it works, not just a box that says Writing.**
   The progress box says when it is reading the folder, then counts "Writing 37 of 100" with the
   class name, so a slow disk or a busy virus scanner no longer looks like a hang.
 - **Create Attribute Definitions File leaves an up-to-date file alone instead of asking to overwrite it.**
-  It only asks when the file in the folder says something different. Differences in line endings
-  or a byte order mark don't count, so git sees no change.
+  It only asks when the file in the folder says something different: "Modified version of
+  XrmToolsMetaAttributes.cs already exists in that folder. Overwrite it?" Differences in line
+  endings or a byte order mark don't count, so git sees no change.
 
 ## 1.4.1
 
