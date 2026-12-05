@@ -112,6 +112,8 @@ try {
     }
 } finally {
     if ($madeDocsFolder) { Remove-Item $docsFolder -Recurse -Force -ErrorAction SilentlyContinue }
+    # Or the next run in the same shell checks the cue as well, at sizes it was not set up for.
+    Remove-Item Env:UIHARNESS_CUE -ErrorAction SilentlyContinue
 }
 
 if ($failed) { exit 1 }

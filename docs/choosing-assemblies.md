@@ -123,7 +123,8 @@ you go rather than when the tab closes, so a crash costs nothing.
 
 Anything on either list that was not there the last time you had the environment open is
 **marked with a small green sparkle** after its name, with the reason in the row's tooltip
-and a count at the front of the status line, where cutting the line short never reaches it:
+and a count in the same green at the front of the status line, where cutting the line short
+never reaches it:
 
 ```
 1 new · 3 assemblies · 6 of 6 classes
@@ -131,7 +132,8 @@ and a count at the front of the status line, where cutting the line short never 
 
 A new row scrolled out of sight gets a green **`↓ 1 new`** tag at the bottom edge of its
 list, or **`↑ 1 new`** at the top for one scrolled past. Clicking the tag brings the nearest
-one into view without selecting or ticking anything; clicking again walks on to the next.
+one to the middle of the list, along with any other new rows that fit around it, without
+selecting or ticking anything; clicking again walks on to whichever are still out of sight.
 The class list has the same tag for new classes.
 
 ![The new-row tag at the bottom of the assembly list](../assets/changelog-new-tag.png)

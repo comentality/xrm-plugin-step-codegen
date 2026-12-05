@@ -210,6 +210,14 @@ Built as designed, except where this list says otherwise.
   nobody ticked marks none of its classes. The missing `Unread*` lists read as empty.
 - **The tag** is centred on the edge. `MarkedListView.TagCount`, `TagBounds` and `ShowNextTagged`
   are public for the UI harness.
+- **A click on the tag** does not use `EnsureVisible`, which left the row on the edge the eye had
+  just left. It scrolls with `LVM_SCROLL` so the nearest row lands mid-list, together with the
+  run of other tagged rows that fits in the view with it, choosing the run that holds the most.
+  The list clamps at its ends. The user asked for this on 2026-12-05 after a first look.
+- **The count is green**, the new mark's colour, on the user's word the same evening.
+  `StatusLabel.Lead` draws the whole line twice, through a clip either side of the count, so the
+  glyphs and the ellipsis fall where one plain draw puts them. `TextRenderer` ignores a
+  `Graphics` clip unless it is passed `PreserveGraphicsClipping`.
 
 ### Parked
 

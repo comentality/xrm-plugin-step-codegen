@@ -93,10 +93,68 @@ namespace PluginStepCodegen
             }
         }
 
+        private string _lead;
+
+        /// <summary>
+        /// The start of the text to draw in <see cref="LeadColor"/> - "1 new" - or null. Only used
+        /// while the text really starts with it.
+        /// </summary>
+        public string Lead
+        {
+            get { return _lead; }
+            set
+            {
+                if (_lead != value)
+                {
+                    _lead = value;
+                    Invalidate();
+                }
+            }
+        }
+
+        public Color LeadColor { get; set; } = Color.SeaGreen;
+
+        /// <summary>
+        /// Where the lead ends, in client coordinates, or 0 when there is none to colour. Measured
+        /// through the space after it, so the boundary falls between glyphs.
+        /// </summary>
+        public int LeadRight(IDeviceContext dc)
+        {
+            if (string.IsNullOrEmpty(_lead) || !Enabled || !Text.StartsWith(_lead, StringComparison.Ordinal))
+            {
+                return 0;
+            }
+
+            var unbounded = new Size(int.MaxValue, int.MaxValue);
+            var measure = Flags & ~TextFormatFlags.EndEllipsis;
+            var padded = TextRenderer.MeasureText(dc, _lead, Font, unbounded, measure).Width;
+            var bare = TextRenderer.MeasureText(dc, _lead, Font, unbounded, measure | TextFormatFlags.NoPadding).Width;
+            var withSpace = TextRenderer.MeasureText(dc, _lead + " ", Font, unbounded, measure | TextFormatFlags.NoPadding).Width;
+            return Math.Min(ClientSize.Width, (padded - bare) / 2 + withSpace);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
-            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle,
-                Enabled ? ForeColor : SystemColors.GrayText, Flags);
+            var colour = Enabled ? ForeColor : SystemColors.GrayText;
+            var split = LeadRight(e.Graphics);
+            if (split <= 0)
+            {
+                TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, colour, Flags);
+                return;
+            }
+
+            // The whole line twice, each through its own clip, so the glyphs land exactly where
+            // one plain draw would put them and the ellipsis still works on the rest. TextRenderer
+            // ignores a Graphics clip unless told to keep it.
+            var clipped = Flags | TextFormatFlags.PreserveGraphicsClipping;
+            var state = e.Graphics.Save();
+            e.Graphics.SetClip(new Rectangle(0, 0, split, Height));
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, LeadColor, clipped);
+            e.Graphics.Restore(state);
+            state = e.Graphics.Save();
+            e.Graphics.SetClip(new Rectangle(split, 0, Math.Max(0, Width - split), Height));
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, colour, clipped);
+            e.Graphics.Restore(state);
         }
     }
 }

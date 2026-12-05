@@ -515,6 +515,7 @@ namespace PluginStepCodegen
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleLeft,
                 ForeColor = SystemColors.GrayText,
+                LeadColor = GlyphGreen,
                 Margin = new Padding(0),
                 Text = "Load the assemblies to start."
             };
@@ -2616,6 +2617,7 @@ namespace PluginStepCodegen
             // why the list is short, or an environment that could not be reached reads exactly
             // like an environment with nothing in it.
             _statusNote = null;
+            ((StatusLabel)_lblStatus).Lead = null;
             if (_fetchTrouble != null)
             {
                 _lblStatus.Text = _fetchTrouble;
@@ -2631,6 +2633,9 @@ namespace PluginStepCodegen
             // Counted among the rows on screen, so the number is always the number of marked rows
             // a scroll would find. A new row behind a switch is counted once the switch is on.
             var fresh = _lvAssemblies.Items.Cast<ListViewItem>().Count(i => _newAssemblies.Contains(((AssemblyInfo)i.Tag).Id));
+
+            // Green, as the new mark on the rows it counts. Drawn only while the line starts with it.
+            ((StatusLabel)_lblStatus).Lead = fresh == 0 ? null : fresh + " new";
 
             // The survey's failures, among the rows on screen. Nobody was shown a dialog for
             // them, so this and the "?" in their cells are all that says so.

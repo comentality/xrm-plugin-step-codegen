@@ -538,11 +538,14 @@ Things worth doing to the list once it is loaded:
 
 `ui.ps1 -Cue` checks the tag without an environment: a new row below the fold, the tag
 showing, a click on it bringing the row into view without selecting or focusing anything,
-the tag gone, the status line leading with `1 new`, and `Managed (1 · 1 new)`. A smear
+the tag gone, three and then two new rows below the fold each shown by one click and the two
+landing mid-list, the status line leading with `1 new` drawn green (judged on the shot's
+pixels, ClearType fringes aside), and `Managed (1 · 1 new)`. A smear
 cannot be photographed there - the shot is `PrintWindow`, which has the window paint itself
 afresh - so it checks the cause instead: straight after a wheel notch with the tag up, the
 whole list is waiting to be repainted. That check goes red with the tag's invalidation
-taken out. The tag is cropped to `<shot>.cue.png` for the changelog.
+taken out. The tag is cropped to `<shot>.cue.png` and the status line to `<shot>.status.png`
+for the changelog.
 
 ## The class list and the preview
 

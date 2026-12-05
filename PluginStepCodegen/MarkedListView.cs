@@ -164,6 +164,7 @@ namespace PluginStepCodegen
         private const int WmLButtonDblClk = 0x0203;
         private const int WmReflectNotify = 0x204E;
         private const int LvmGetHeader = 0x101F;
+        private const int LvmScroll = 0x1014;
         private const int LvnEndScroll = -181;
 
         [DllImport("user32.dll")]
@@ -211,7 +212,10 @@ namespace PluginStepCodegen
 
         /// <summary>
         /// What a click on a tag does: brings the nearest tagged row in that direction into view,
-        /// without selecting, ticking or focusing anything. The next click walks on to the next.
+        /// without selecting, ticking or focusing anything. It lands mid-list rather than at the
+        /// edge, where the eye has to hunt for it, and takes along as many other tagged rows as fit
+        /// around it, so a handful of new rows close together are all seen at once. The next click
+        /// walks on to whichever are still out of sight.
         /// </summary>
         public bool ShowNextTagged(bool below)
         {
@@ -221,9 +225,61 @@ namespace PluginStepCodegen
                 return false;
             }
 
-            nearest.EnsureVisible();
+            var top = RowsTop();
+            var bottom = ClientRectangle.Bottom;
+            var span = TaggedRun(nearest.GetBounds(ItemBoundsPortion.Entire), bottom - top);
+
+            // Report view scrolls by pixels, rounded to whole rows; the list clamps at either end.
+            var dy = (span.Top + span.Bottom) / 2 - (top + bottom) / 2;
+            SendMessage(Handle, LvmScroll, IntPtr.Zero, (IntPtr)dy);
+
+            var now = nearest.GetBounds(ItemBoundsPortion.Entire);
+            if (now.Top < top || now.Bottom > bottom)
+            {
+                nearest.EnsureVisible();
+            }
+
             Invalidate();
             return true;
+        }
+
+        /// <summary>
+        /// The run of tagged rows, by where they are drawn, that fits in a view <paramref name="height"/>
+        /// tall together with <paramref name="target"/> and holds the most of them; the target alone
+        /// when none fits beside it.
+        /// </summary>
+        private Rectangle TaggedRun(Rectangle target, int height)
+        {
+            var rows = new List<Rectangle>();
+            foreach (ListViewItem item in Items)
+            {
+                if (TagMark.Applies(item))
+                {
+                    rows.Add(item.GetBounds(ItemBoundsPortion.Entire));
+                }
+            }
+
+            rows.Sort((a, b) => a.Top.CompareTo(b.Top));
+            var best = target;
+            var most = 1;
+            for (var first = 0; first < rows.Count && rows[first].Top <= target.Top; first++)
+            {
+                var count = 0;
+                var end = rows[first].Bottom;
+                for (var next = first; next < rows.Count && rows[next].Bottom - rows[first].Top <= height; next++)
+                {
+                    count++;
+                    end = rows[next].Bottom;
+                }
+
+                if (end >= target.Bottom && count > most)
+                {
+                    most = count;
+                    best = Rectangle.FromLTRB(target.Left, rows[first].Top, target.Right, end);
+                }
+            }
+
+            return best;
         }
 
         /// <summary>

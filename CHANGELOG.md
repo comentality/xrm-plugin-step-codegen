@@ -13,15 +13,16 @@
   ![Source numbers on assemblies nobody ticked](assets/changelog-source-everywhere.png)
 - **A new assembly or class scrolled out of sight now shows a "↓ 1 new" tag at the list's edge; click it to go there.**
   The green mark was on the row, so a new row below the fold showed nothing at all. The tag
-  sits at the bottom edge, or the top for a row scrolled past, and each click brings the next
-  new row into view without selecting or ticking it.
+  sits at the bottom edge, or the top for a row scrolled past. A click brings the nearest new
+  row to the middle of the list, with any other new rows that fit around it, and selects or
+  ticks nothing.
 
   ![The new-row tag at the bottom of the assembly list](assets/changelog-new-tag.png)
 - **A new row now stays marked new in later sessions until you tick, select or hover it.**
   It used to count as seen the moment it was marked, so a new row you missed was old by the
   next time you opened the environment. An assembly nobody ticked now also says in its tooltip
   how many of its classes are new.
-- **The status line now leads with the count of new assemblies, and a switch hiding one says so.**
+- **The status line now leads with the count of new assemblies, in green, and a switch hiding one says so.**
   The count was the last thing on a line that gets cut short, so it was the part that went.
   It now comes first, as in `1 new · 3 assemblies · 12 of 12 classes`, and a switch that
   holds back a new row reads `Managed (3 · 1 new)`.
@@ -29,7 +30,8 @@
   ![The status line and switches with the new counts](assets/changelog-new-count.png)
 - Slow bench: five `survey-*` scenarios for the background survey. The scenarios about the
   ticked lane filter the list to nothing before Load and tick one row back in, so they still
-  reach it. `ui.ps1 -Cue` checks the new-row tag and crops it for this file.
+  reach it. `ui.ps1 -Cue` checks the new-row tag, where a click on it lands and that the count
+  is drawn green, and crops both for this file.
 - **A class now carries attributes or the summary comment, never both: writing one mode removes the other.**
   Before, switching modes left the other block behind to go stale, and stale attributes are
   read back by Xrm Tools when it registers the assembly. The source column now says

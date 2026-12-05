@@ -258,6 +258,38 @@ namespace PluginStepCodegen.UiHarness
             };
 
             check(status.StartsWith("1 new"), "the status line leads with the new count: \"" + status + "\"");
+
+            // The count is drawn in the new mark's green and the rest of the line is not. Judged
+            // on the shot, so it is what the paint really did rather than what was asked of it.
+            var label = (StatusLabel)Field<Label>(control, "_lblStatus");
+            int split;
+            using (var g = label.CreateGraphics()) split = label.LeadRight(g);
+            var statusShot = outPath + ".status.whole.png";
+            Capture.Of(form, statusShot);
+            using (var loaded = new Bitmap(statusShot))
+            {
+                var at = InShot(form, label);
+                Func<int, int, int> greens = (from, to) =>
+                {
+                    var n = 0;
+                    for (var x = at.X + from; x < at.X + to; x++)
+                        for (var y = at.Y; y < at.Y + at.Height; y++)
+                        {
+                            var c = loaded.GetPixel(x, y);
+                            if (c.R < 110 && c.G > c.R + 40 && c.G > c.B + 30) n++; // ink, not a ClearType fringe
+                        }
+                    return n;
+                };
+                var inLead = split > 0 ? greens(0, split) : 0;
+                var inRest = greens(Math.Max(split, 0), at.Width);
+                check(split > 0 && inLead > 10 && inRest == 0,
+                    "\"1 new\" is drawn green and the rest of the line is not: " + inLead + " green pixels in the count, "
+                    + inRest + " after it");
+                var width = Math.Min(at.Width, split + 200);
+                using (var cut = loaded.Clone(new Rectangle(at.X, at.Y, Math.Max(width, 1), at.Height), loaded.PixelFormat))
+                    cut.Save(outPath + ".status.png");
+            }
+            File.Delete(statusShot);
             check(managed == "Managed (1 · 1 new)", "the Managed switch counts the new row it hides: \"" + managed + "\"");
             check(list.TagCount(true) == 1 && list.TagCount(false) == 0,
                 "one new row below the fold, none above: " + list.TagCount(true) + " below, " + list.TagCount(false) + " above");
@@ -318,6 +350,55 @@ namespace PluginStepCodegen.UiHarness
                 "a wheel notch with the tag up leaves the whole list to repaint, so the tag cannot smear: "
                 + "waiting to repaint " + waiting + " of " + list.ClientSize);
             Settle();
+
+            // Several new rows below the fold, the view back at the top. A click takes in every
+            // one of them that fits together, and puts them around the middle of the view rather
+            // than against its bottom edge.
+            var fresh = Field<HashSet<Guid>>(control, "_newAssemblies");
+            var rowsTop = (int)typeof(MarkedListView).GetMethod("RowsTop", Priv).Invoke(list, null);
+            var rowHeight = row.GetBounds(ItemBoundsPortion.Entire).Height;
+            var inView = (list.ClientSize.Height - rowsTop) / rowHeight;
+            if (inView + 2 >= row.Index)
+            {
+                check(false, "the window is too tall for the mid-list checks: " + inView + " rows in view of " + list.Items.Count);
+                File.WriteAllText(outPath + ".cue.txt", log.ToString());
+                return;
+            }
+
+            var a = list.Items[inView];
+            var b = list.Items[inView + 2];
+            Func<ListViewItem, Rectangle> boundsOf = item => item.GetBounds(ItemBoundsPortion.Entire);
+            Func<ListViewItem, bool> shown = item => boundsOf(item).Top >= rowsTop && boundsOf(item).Bottom <= list.ClientSize.Height;
+            Action<string> clickBelow = what =>
+            {
+                list.EnsureVisible(0);
+                list.Invalidate();
+                Settle();
+                var tagBelow = list.TagBounds(true);
+                check(!tagBelow.IsEmpty, what + ": the tag is at the bottom");
+                var c = new Point(tagBelow.Left + tagBelow.Width / 2, tagBelow.Top + tagBelow.Height / 2);
+                SendMessage(list.Handle, WM_LBUTTONDOWN, (IntPtr)1, Point(c.X, c.Y));
+                SendMessage(list.Handle, WM_LBUTTONUP, IntPtr.Zero, Point(c.X, c.Y));
+                Settle();
+            };
+
+            fresh.Add(((AssemblyInfo)a.Tag).Id);
+            fresh.Add(((AssemblyInfo)b.Tag).Id);
+            if (row.Index - a.Index < inView)
+            {
+                clickBelow("three new rows below the fold");
+                check(shown(a) && shown(b) && shown(row),
+                    "one click shows all three new rows that fit together: rows at " + boundsOf(a).Top + ", " + boundsOf(b).Top
+                    + ", " + boundsOf(row).Top + " in " + rowsTop + ".." + list.ClientSize.Height);
+            }
+
+            // The last row no longer new, so the two left can be centred without the list's end in the way.
+            fresh.Remove(((AssemblyInfo)row.Tag).Id);
+            clickBelow("two new rows mid-list");
+            check(shown(a) && shown(b), "one click shows both: " + boundsOf(a).Top + ".." + boundsOf(b).Bottom);
+            var off = (boundsOf(a).Top + boundsOf(b).Bottom) / 2 - (rowsTop + list.ClientSize.Height) / 2;
+            check(Math.Abs(off) <= rowHeight,
+                "around the middle of the list, not at an edge: " + off + " px from centre, a row is " + rowHeight);
 
             File.WriteAllText(outPath + ".cue.txt", log.ToString());
         }
