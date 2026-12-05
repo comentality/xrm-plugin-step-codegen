@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -8,17 +9,31 @@ namespace PluginStepCodegen
     /// to the row, so a row whose cells say different things had to say all of it wherever it
     /// was hovered, including the text already in plain sight beside the pointer.
     ///
-    /// The first cell shows the row's <see cref="ListViewItem.ToolTipText"/>; any other cell
-    /// shows its sub-item's <see cref="ListViewItem.ListViewSubItem.Tag"/> when that is a string.
-    /// A cell cut short with an ellipsis leads with its whole text; one that fits does not
-    /// repeat it.
+    /// What a cell says comes from its sub-item's <see cref="ListViewItem.ListViewSubItem.Tag"/>:
+    /// a <c>Func&lt;bool, string&gt;</c> is asked, and told whether the cell's text is cut short;
+    /// a string is shown as it is. With neither, the first cell falls back to the row's
+    /// <see cref="ListViewItem.ToolTipText"/>. A string or fallback note leads with the cell's
+    /// whole text when that is cut short, and does not repeat it when it fits.
+    ///
+    /// The tip is timed and shown here rather than left to a ToolTip bound to the control. A
+    /// bound ToolTip treats the whole list as one tool: changing its text from cell to cell
+    /// restarted or swallowed the pop-up, and it showed nothing at all while XrmToolBox was not
+    /// the active window.
     /// </summary>
     public sealed class CellTips
     {
+        /// <summary>How long the pointer rests on a cell before its tip shows.</summary>
+        private const int RestMs = 250;
+
+        /// <summary>From one tip straight to the next cell's, the wait is all but gone.</summary>
+        private const int ReshowMs = 40;
+
         private readonly ListView _list;
-        private readonly ToolTip _tip = new ToolTip { AutoPopDelay = 30000 };
+        private readonly ToolTip _tip = new ToolTip { ShowAlways = true, UseAnimation = false, UseFading = false };
+        private readonly Timer _rest = new Timer();
         private ListViewItem _item;
         private int _column = -1;
+        private bool _showing;
 
         public CellTips(ListView list)
         {
@@ -26,7 +41,16 @@ namespace PluginStepCodegen
             list.ShowItemToolTips = false;
             list.MouseMove += (s, e) => Track(e.Location);
             list.MouseLeave += (s, e) => Forget();
-            list.Disposed += (s, e) => _tip.Dispose();
+            // A click or a scroll is the pointer's business elsewhere; the tip comes back when
+            // it moves to another cell.
+            list.MouseDown += (s, e) => Hide();
+            list.MouseWheel += (s, e) => Hide();
+            list.Disposed += (s, e) =>
+            {
+                _rest.Dispose();
+                _tip.Dispose();
+            };
+            _rest.Tick += (s, e) => Show();
         }
 
         private void Track(Point at)
@@ -39,23 +63,71 @@ namespace PluginStepCodegen
                 return;
             }
 
+            var wasShowing = _showing;
+            Hide();
             _item = item;
             _column = column;
-            var text = column < 0 ? null : TextFor(item, column);
-            _tip.SetToolTip(_list, string.IsNullOrEmpty(text) ? null : text);
+            if (column >= 0)
+            {
+                _rest.Interval = wasShowing ? ReshowMs : RestMs;
+                _rest.Start();
+            }
+        }
+
+        private void Show()
+        {
+            _rest.Stop();
+            if (_item == null || _item.ListView != _list || _column < 0 || _column >= _item.SubItems.Count
+                || _list.IsDisposed || !_list.IsHandleCreated)
+            {
+                return;
+            }
+
+            var at = _list.PointToClient(Cursor.Position);
+            if (!_list.ClientRectangle.Contains(at))
+            {
+                return;
+            }
+
+            var text = TextFor(_item, _column);
+            if (string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+
+            // Just under the pointer, where Windows puts its own.
+            var drop = SystemInformation.CursorSize.Height * 2 / 3;
+            _tip.Show(text, _list, at.X, at.Y + drop, 30000);
+            _showing = true;
+        }
+
+        private void Hide()
+        {
+            _rest.Stop();
+            if (_showing)
+            {
+                _tip.Hide(_list);
+                _showing = false;
+            }
         }
 
         private void Forget()
         {
+            Hide();
             _item = null;
             _column = -1;
-            _tip.SetToolTip(_list, null);
         }
 
         private string TextFor(ListViewItem item, int column)
         {
             var cell = item.SubItems[column];
-            var note = column == 0 ? item.ToolTipText : cell.Tag as string;
+            var compose = cell.Tag as Func<bool, string>;
+            if (compose != null)
+            {
+                return compose(CutShort(item, column));
+            }
+
+            var note = cell.Tag as string ?? (column == 0 ? item.ToolTipText : null);
             var text = cell.Text.Trim();
             if (text.Length == 0 || !CutShort(item, column) || (note != null && note.Contains(text)))
             {
@@ -71,7 +143,7 @@ namespace PluginStepCodegen
         /// DPI: the first cell's label rectangle is a pixel narrower than its text, and the other
         /// cells keep five pixels between them for padding.
         /// </summary>
-        private bool CutShort(ListViewItem item, int column)
+        private static bool CutShort(ListViewItem item, int column)
         {
             var cell = item.SubItems[column];
             var width = TextRenderer.MeasureText(cell.Text, cell.Font ?? item.Font,

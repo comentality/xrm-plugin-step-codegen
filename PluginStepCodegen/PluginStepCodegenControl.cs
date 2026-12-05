@@ -2967,9 +2967,9 @@ namespace PluginStepCodegen
                         isStale ? groupStale : groupMatched)
                     {
                         Tag = v.Type.Id,
-                        ToolTipText = v.Type.TypeName,
                         UseItemStyleForSubItems = false
                     };
+                    item.SubItems[0].Tag = FileTip(v.Type, item.Text, detail);
                     var state = item.SubItems.Add(words);
                     state.ForeColor = color;
                     state.Tag = detail;
@@ -2982,12 +2982,12 @@ namespace PluginStepCodegen
                     {
                         Tag = v.Type.Id,
                         ForeColor = GlyphRed,
-                        ToolTipText = v.Type.TypeName,
                         UseItemStyleForSubItems = false
                     };
                     var state = item.SubItems.Add("no file");
                     state.ForeColor = GlyphRed;
                     state.Tag = "No .cs file under the source folder declares this class.";
+                    item.SubItems[0].Tag = FileTip(v.Type, null, (string)state.Tag);
                     _lvSource.Items.Add(item);
                 }
 
@@ -2997,10 +2997,14 @@ namespace PluginStepCodegen
                     {
                         Tag = v.Type.Id,
                         ForeColor = GlyphAmber,
-                        ToolTipText = v.Type.TypeName,
                         UseItemStyleForSubItems = false
                     };
-                    item.SubItems.Add(v.Match.Candidates.Count + " files").ForeColor = GlyphAmber;
+                    var sentence = v.Match.Candidates.Count + " files declare this class. Write leaves it alone "
+                                   + "unless told to write to both.";
+                    item.SubItems[0].Tag = FileTip(v.Type, null, sentence);
+                    var state = item.SubItems.Add(v.Match.Candidates.Count + " files");
+                    state.ForeColor = GlyphAmber;
+                    state.Tag = sentence;
                     _lvSource.Items.Add(item);
 
                     foreach (var candidate in v.Match.Candidates)
@@ -3011,6 +3015,7 @@ namespace PluginStepCodegen
                             ForeColor = SystemColors.GrayText,
                             UseItemStyleForSubItems = false
                         };
+                        row.SubItems[0].Tag = FileTip(v.Type, row.Text.Trim(), null);
                         row.SubItems.Add(string.Empty);
                         _lvSource.Items.Add(row);
                     }
@@ -3031,12 +3036,44 @@ namespace PluginStepCodegen
                           + "There is nothing to document until there is a step."
                         : "Implements IPlugin, directly or through a base, "
                           + "but nothing among the fetched assemblies registers it.";
+                    item.SubItems[0].Tag = FileTip(null, local.ClassName, item.Text, (string)state.Tag);
                     _lvSource.Items.Add(item);
                 }
             }
 
             _lvSource.EndUpdate();
             RequestFit();
+        }
+
+        /// <summary>
+        /// The tip on a file row in the middle column: which assembly and class it belongs to, the
+        /// path only when the cell cuts it short, then what a Write would do with it.
+        /// </summary>
+        private Func<bool, string> FileTip(PluginTypeInfo type, string path, string state)
+        {
+            var assembly = _assemblies.FirstOrDefault(a => a.Id == type.AssemblyId);
+            return FileTip(assembly == null ? null : assembly.Name, type.TypeName, path, state);
+        }
+
+        private static Func<bool, string> FileTip(string assembly, string className, string path, string state)
+        {
+            return cutShort =>
+            {
+                var lines = new List<string>();
+                if (!string.IsNullOrEmpty(assembly))
+                {
+                    lines.Add("assembly: " + assembly);
+                }
+
+                lines.Add("class name: " + className);
+                if (cutShort && !string.IsNullOrEmpty(path))
+                {
+                    lines.Add("path: " + path);
+                }
+
+                var head = string.Join("\r\n", lines);
+                return string.IsNullOrEmpty(state) ? head : head + "\r\n\r\n" + state;
+            };
         }
 
         /// <summary>The middle column's status line, or the reason there is nothing to say.</summary>
@@ -3161,6 +3198,7 @@ namespace PluginStepCodegen
             if (type != null)
             {
                 EchoSelection(_lvSource, item => item.Tag is Guid && (Guid)item.Tag == type.Id);
+                EchoSelection(_lvAssemblies, item => ((AssemblyInfo)item.Tag).Id == type.AssemblyId);
                 MarkInPreview(type.Id);
             }
         }
@@ -3174,12 +3212,18 @@ namespace PluginStepCodegen
 
             var id = (Guid)e.Item.Tag;
             EchoSelection(_lvTypes, item => ((PluginTypeInfo)item.Tag).Id == id);
+            var type = _lvTypes.Items.Cast<ListViewItem>().Select(i => (PluginTypeInfo)i.Tag).FirstOrDefault(t => t.Id == id);
+            if (type != null)
+            {
+                EchoSelection(_lvAssemblies, item => ((AssemblyInfo)item.Tag).Id == type.AssemblyId);
+            }
+
             MarkInPreview(id);
         }
 
         /// <summary>
-        /// The other list follows along, so a red row and the class it is about are never
-        /// found by reading two lists against each other.
+        /// The other lists follow along, so a red row, the class it is about and the assembly
+        /// that class came from are never found by reading lists against each other.
         /// </summary>
         private void EchoSelection(ListView list, Func<ListViewItem, bool> matches)
         {
