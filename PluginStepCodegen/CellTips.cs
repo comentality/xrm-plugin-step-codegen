@@ -41,6 +41,12 @@ namespace PluginStepCodegen
         private int _column = -1;
         private bool _showing;
 
+        /// <summary>
+        /// A tip has been put in front of somebody: the row, and which of its cells. What a list
+        /// uses to know a row's note has been read, such as the one saying it is new.
+        /// </summary>
+        public event Action<ListViewItem, int> Shown;
+
         public CellTips(ListView list)
         {
             _list = list;
@@ -103,6 +109,12 @@ namespace PluginStepCodegen
 
             _tip.Show(text, _list, at.X, at.Y + Drop, 30000);
             _showing = true;
+
+            var shown = Shown;
+            if (shown != null)
+            {
+                shown(_item, _column);
+            }
         }
 
         private void Hide()

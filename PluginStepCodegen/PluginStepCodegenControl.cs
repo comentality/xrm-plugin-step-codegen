@@ -358,6 +358,22 @@ namespace PluginStepCodegen
         private HashSet<Guid> _rememberedTypes;
 
         /// <summary>
+        /// The rows that were marked new last time and never acknowledged, from the same read.
+        /// A new row nobody looked at is new again: missing one in a session must not be what
+        /// makes it old.
+        /// </summary>
+        private HashSet<Guid> _rememberedUnreadAssemblies;
+        private HashSet<Guid> _rememberedUnreadTypes;
+
+        /// <summary>
+        /// The rows acknowledged this session: an assembly ticked, selected or hovered until its
+        /// tip showed, a class selected or hovered. Their mark stays for the session either way;
+        /// this only decides whether they are new again next time.
+        /// </summary>
+        private readonly HashSet<Guid> _readAssemblies = new HashSet<Guid>();
+        private readonly HashSet<Guid> _readTypes = new HashSet<Guid>();
+
+        /// <summary>
         /// The rows that were not there the last time this environment was open. Kept for the
         /// whole session, because a mark that went away on the first tick would never be read.
         /// </summary>
@@ -549,7 +565,16 @@ namespace PluginStepCodegen
             };
             // The Source cell is a roll-up, and three of its states are silences that look
             // alike: it says which one it is when asked. The name says what the row cannot.
-            new CellTips(_lvAssemblies);
+            // The tip is what says "new since you last had this environment open", so a row
+            // whose tip has shown has been told; ticking or selecting it says the same.
+            new CellTips(_lvAssemblies).Shown += (item, column) =>
+            {
+                if (column == 0) Acknowledge(((AssemblyInfo)item.Tag).Id, _readAssemblies);
+            };
+            _lvAssemblies.ItemSelectionChanged += (s, e) =>
+            {
+                if (e.IsSelected && !_syncingSelection) Acknowledge(((AssemblyInfo)e.Item.Tag).Id, _readAssemblies);
+            };
             _lvAssemblies.Columns.Add("Assembly");
             // No column for isolation. Dataverse online forces the sandbox on everything that is
             // not Microsoft's, and the Microsoft switch hides the rows where that is not so, which
@@ -610,7 +635,10 @@ namespace PluginStepCodegen
             };
             // The name carries the namespace it was trimmed from and the file it was matched to;
             // the Source cell says what a Write would do there, and only that.
-            new CellTips(_lvTypes);
+            new CellTips(_lvTypes).Shown += (item, column) =>
+            {
+                if (column == 0) Acknowledge(((PluginTypeInfo)item.Tag).Id, _readTypes);
+            };
             _lvTypes.Columns.Add("Plugin Class");
             _lvTypes.Columns.Add("Steps", -1, HorizontalAlignment.Right);
             _lvTypes.Columns.Add("Source");
@@ -1569,6 +1597,7 @@ namespace PluginStepCodegen
             {
                 _memoryKey = null;
                 _rememberedAssemblies = _rememberedFetched = _rememberedTypes = null;
+                _rememberedUnreadAssemblies = _rememberedUnreadTypes = null;
                 _newAssemblies.Clear();
                 _newTypes.Clear();
                 return;
@@ -1578,6 +1607,8 @@ namespace PluginStepCodegen
             {
                 _memoryKey = key;
                 _newTypes.Clear();
+                _readAssemblies.Clear();
+                _readTypes.Clear();
 
                 SessionMemory memory = null;
                 try
@@ -1594,12 +1625,15 @@ namespace PluginStepCodegen
                 {
                     // No file: nothing to put back, and nothing to call new against.
                     _rememberedAssemblies = _rememberedFetched = _rememberedTypes = null;
+                    _rememberedUnreadAssemblies = _rememberedUnreadTypes = null;
                 }
                 else
                 {
                     _rememberedAssemblies = new HashSet<Guid>(memory.SeenAssemblies ?? new List<Guid>());
                     _rememberedFetched = new HashSet<Guid>(memory.FetchedAssemblies ?? new List<Guid>());
                     _rememberedTypes = new HashSet<Guid>(memory.SeenTypes ?? new List<Guid>());
+                    _rememberedUnreadAssemblies = new HashSet<Guid>(memory.UnreadAssemblies ?? new List<Guid>());
+                    _rememberedUnreadTypes = new HashSet<Guid>(memory.UnreadTypes ?? new List<Guid>());
 
                     // Only ids the environment still lists. An assembly that went away since
                     // is not ticked back into a list it is not on.
@@ -1706,6 +1740,22 @@ namespace PluginStepCodegen
         }
 
         /// <summary>
+        /// Somebody has seen that a row is new. Written down a beat later, with the rest of
+        /// what a run of gestures changes; a row that was never new costs nothing.
+        /// </summary>
+        private void Acknowledge(Guid id, HashSet<Guid> read)
+        {
+            var isNew = read == _readAssemblies ? _newAssemblies.Contains(id) : _newTypes.Contains(id);
+            if (!isNew || !read.Add(id))
+            {
+                return;
+            }
+
+            _memorySettled.Stop();
+            _memorySettled.Start();
+        }
+
+        /// <summary>
         /// Which of the listed assemblies were not on the list last time. Against the snapshot,
         /// so a refresh mid-session that brings in a registration made since still marks it.
         /// </summary>
@@ -1719,7 +1769,7 @@ namespace PluginStepCodegen
 
             foreach (var assembly in _assemblies)
             {
-                if (!_rememberedAssemblies.Contains(assembly.Id))
+                if (!_rememberedAssemblies.Contains(assembly.Id) || _rememberedUnreadAssemblies.Contains(assembly.Id))
                 {
                     _newAssemblies.Add(assembly.Id);
                 }
@@ -1741,8 +1791,9 @@ namespace PluginStepCodegen
 
             foreach (var type in types)
             {
-                if (!_rememberedTypes.Contains(type.Id)
-                    && (_rememberedFetched.Contains(type.AssemblyId) || _newAssemblies.Contains(type.AssemblyId)))
+                if ((!_rememberedTypes.Contains(type.Id)
+                     && (_rememberedFetched.Contains(type.AssemblyId) || _newAssemblies.Contains(type.AssemblyId)))
+                    || _rememberedUnreadTypes.Contains(type.Id))
                 {
                     _newTypes.Add(type.Id);
                 }
@@ -1765,9 +1816,17 @@ namespace PluginStepCodegen
             var alive = new HashSet<Guid>(_assemblies.Select(a => a.Id));
             var fetched = new HashSet<Guid>(_typesByAssembly.Keys);
             var types = new HashSet<Guid>(_typesByAssembly.Values.SelectMany(t => t).Select(t => t.Id));
+
+            // Every new row is listed, so an assembly that went away has dropped out already.
+            var unreadAssemblies = _newAssemblies.Where(id => !_readAssemblies.Contains(id)).ToList();
+            var unreadTypes = new HashSet<Guid>(_newTypes.Where(id => !_readTypes.Contains(id)));
             if (_rememberedFetched != null)
             {
                 fetched.UnionWith(_rememberedFetched.Where(alive.Contains));
+
+                // An unread class this session fetched has been judged again above; one it did
+                // not fetch is carried, because nothing this session says it was read or is gone.
+                unreadTypes.UnionWith(_rememberedUnreadTypes.Where(id => !types.Contains(id) && !_readTypes.Contains(id)));
                 types.UnionWith(_rememberedTypes);
             }
 
@@ -1779,7 +1838,9 @@ namespace PluginStepCodegen
                 ExcludedTypes = _excludedTypes.ToList(),
                 SeenAssemblies = alive.ToList(),
                 FetchedAssemblies = fetched.ToList(),
-                SeenTypes = types.ToList()
+                SeenTypes = types.ToList(),
+                UnreadAssemblies = unreadAssemblies,
+                UnreadTypes = unreadTypes.ToList()
             };
 
             try
@@ -1962,15 +2023,13 @@ namespace PluginStepCodegen
         /// </summary>
         private void RenderAssemblies()
         {
-            var microsoft = _assemblies.Count(a => a.IsMicrosoft);
-            _chkShowMicrosoft.Text = microsoft == 0
-                ? "Microsoft's"
-                : "Microsoft's (" + microsoft + ")";
+            // A switch that is off is the only place a new row behind it can be counted: the
+            // status line counts the rows on screen, and the edge tag the rows in the list.
+            var microsoft = _assemblies.Where(a => a.IsMicrosoft).ToList();
+            _chkShowMicrosoft.Text = SwitchText("Microsoft's", microsoft, _chkShowMicrosoft.Checked);
 
-            var managed = _assemblies.Count(a => a.IsManaged && !a.IsMicrosoft);
-            _chkShowManaged.Text = managed == 0
-                ? "Managed"
-                : "Managed (" + managed + ")";
+            var managed = _assemblies.Where(a => a.IsManaged && !a.IsMicrosoft).ToList();
+            _chkShowManaged.Text = SwitchText("Managed", managed, _chkShowManaged.Checked);
 
             var filter = _txtFilter.Text.Trim();
             var visible = _assemblies
@@ -2009,6 +2068,18 @@ namespace PluginStepCodegen
             UpdateStatus();
         }
 
+        /// <summary>"Managed (3)", or "Managed (3 · 1 new)" while the switch hides a new row.</summary>
+        private string SwitchText(string name, List<AssemblyInfo> rows, bool on)
+        {
+            if (rows.Count == 0)
+            {
+                return name;
+            }
+
+            var fresh = on ? 0 : rows.Count(a => _newAssemblies.Contains(a.Id));
+            return name + " (" + rows.Count + (fresh == 0 ? string.Empty : " · " + fresh + " new") + ")";
+        }
+
         private void LvAssemblies_ItemChecked(object sender, ItemCheckedEventArgs e)
         {
             if (_rendering)
@@ -2022,6 +2093,7 @@ namespace PluginStepCodegen
                 _checkedAssemblies.Add(assembly.Id);
                 // Ticking again is how a called-off or failed fetch is asked for once more.
                 _calledOff.Remove(assembly.Id);
+                Acknowledge(assembly.Id, _readAssemblies);
             }
             else
             {
@@ -2066,6 +2138,7 @@ namespace PluginStepCodegen
                 {
                     _checkedAssemblies.Add(id);
                     _calledOff.Remove(id);
+                    Acknowledge(id, _readAssemblies);
                 }
                 else
                 {
@@ -2558,11 +2631,12 @@ namespace PluginStepCodegen
                 if (notRead > 0)
                     idle.Add(notReadNote);
                 _statusNote = idle.Count == 0 ? null : string.Join("\r\n", idle);
+                // The new count first, where an ellipsis never reaches it.
                 _lblStatus.Text =
                     _assemblies.Count == 0 ? "Load the assemblies to start." :
                     shown == 0 ? "Nothing matches." :
-                    "Tick the assemblies to document"
-                    + (fresh == 0 ? string.Empty : " · " + fresh + " new since last time")
+                    (fresh == 0 ? string.Empty : fresh + " new · ")
+                    + "Tick the assemblies to document"
                     + (notRead == 0 ? string.Empty : " · " + notRead + " not read")
                     + (fresh == 0 && notRead == 0 ? "." : string.Empty);
                 return;
@@ -2604,11 +2678,11 @@ namespace PluginStepCodegen
                 notes.Add(notReadNote);
             _statusNote = string.Join("\r\n", notes);
 
-            _lblStatus.Text = chosen + " assemblies · "
+            _lblStatus.Text = (fresh == 0 ? string.Empty : fresh + " new · ")
+                + chosen + " assemblies · "
                 + _lvTypes.CheckedItems.Count + " of " + _lvTypes.Items.Count + " classes"
                 + (loading == 0 ? string.Empty : " · " + loading + " still loading")
                 + (hidden == 0 ? string.Empty : " · " + hidden + " out of view")
-                + (fresh == 0 ? string.Empty : " · " + fresh + " new")
                 + (empty == 0 ? string.Empty : " · " + empty + " with no steps")
                 + (profiled == 0 ? string.Empty : " · " + profiled + (profiled == 1 ? " step" : " steps") + " being profiled")
                 + (notRead == 0 ? string.Empty : " · " + notRead + " not read");
@@ -3554,6 +3628,7 @@ namespace PluginStepCodegen
             var type = e.Item.Tag as PluginTypeInfo;
             if (type != null)
             {
+                Acknowledge(type.Id, _readTypes);
                 EchoSelection(_lvSource, item => item.Tag is Guid && (Guid)item.Tag == type.Id);
                 EchoSelection(_lvAssemblies, item => ((AssemblyInfo)item.Tag).Id == type.AssemblyId);
                 MarkInPreview(type.Id);

@@ -43,6 +43,16 @@ namespace PluginStepCodegen
         /// <summary>Every class that was fetched from any of those.</summary>
         public List<Guid> SeenTypes { get; set; }
 
+        /// <summary>
+        /// The assemblies that were marked new and never acknowledged - not ticked, selected or
+        /// hovered long enough for the tip that says so. They are new again next time, so a mark
+        /// missed in one session is not lost by it.
+        /// </summary>
+        public List<Guid> UnreadAssemblies { get; set; }
+
+        /// <summary>The classes that were marked new and never selected or hovered.</summary>
+        public List<Guid> UnreadTypes { get; set; }
+
         public SessionMemory()
         {
             CheckedAssemblies = new List<Guid>();
@@ -50,6 +60,8 @@ namespace PluginStepCodegen
             SeenAssemblies = new List<Guid>();
             FetchedAssemblies = new List<Guid>();
             SeenTypes = new List<Guid>();
+            UnreadAssemblies = new List<Guid>();
+            UnreadTypes = new List<Guid>();
         }
     }
 }

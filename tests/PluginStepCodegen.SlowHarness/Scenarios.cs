@@ -316,7 +316,9 @@ namespace PluginStepCodegen.SlowHarness
 
         /// <summary>
         /// The tool is used, closed, and opened again on the same environment - twice. In
-        /// between, somebody registers a class and an assembly from the IDE.
+        /// between, somebody registers a class and two assemblies from the IDE. The second
+        /// opening ticks one of the new assemblies and selects the new class, and leaves the
+        /// other new assembly alone; the third opening still marks that one, and only that one.
         ///
         /// Not a slow-link question, but the same bench answers it: the memory is written on the
         /// way and read back on the next load, both of which land in async callbacks, and the
@@ -327,6 +329,7 @@ namespace PluginStepCodegen.SlowHarness
         {
             const string Environment = "slow-harness-memory";
             const string Late = "Contoso.Crm.LateArrivals.Plugins";
+            const string LateTicked = "Contoso.Crm.LateTicked.Plugins";
 
             return new Scenario
             {
@@ -359,6 +362,10 @@ namespace PluginStepCodegen.SlowHarness
                     r.Service.Types[contoso.Id].Add(Sample.NewType(contoso,
                         "Contoso.Crm.Sales.Plugins.Accounts.Onboarding.LateArrivalPlugin",
                         Sample.NewStep("Create", "account", 40, 0)));
+
+                    var ticked = Sample.NewAssembly(LateTicked, "a1b2c3d4e5f60718", 2);
+                    r.Service.Assemblies.Add(ticked);
+                    r.Service.Types[ticked.Id] = new List<PluginTypeInfo>();
 
                     var late = Sample.NewAssembly(Late, "a1b2c3d4e5f60718", 2);
                     r.Service.Assemblies.Add(late);
@@ -409,8 +416,8 @@ namespace PluginStepCodegen.SlowHarness
                     var lateTip = lateRow == null ? null : lateRow.SubItems[0].Tag as Func<bool, string>;
                     r.Check(lateTip != null && lateTip(false).Contains("New since"),
                         "the new assembly's tooltip should say why it is marked");
-                    r.Check(r.Probe.Status.Contains("1 new"),
-                        "the status line should count the new assembly, and reads \"" + r.Probe.Status + "\"");
+                    r.Check(r.Probe.Status.StartsWith("2 new"),
+                        "the status line should lead with the two new assemblies, and reads \"" + r.Probe.Status + "\"");
                 })
                 .At(6000, "read the preview", r =>
                     // A beat of its own: the files set the mode as the scan lands, and the preview
@@ -418,6 +425,15 @@ namespace PluginStepCodegen.SlowHarness
                     r.Check(r.Probe.Preview.Contains("[Step(") && !r.Probe.Preview.Contains("Register:"),
                         "the preview should show the attributes and only the attributes, and starts: "
                         + r.Probe.Preview.Substring(0, Math.Min(400, r.Probe.Preview.Length)).Replace("\n", " | ")))
+                .At(6300, "tick one new assembly and select the new class", r =>
+                {
+                    r.Probe.Tick(LateTicked);
+                    var row = r.Probe.ClassRow("LateArrivalPlugin");
+                    r.Check(row != null, "LateArrivalPlugin should be on the class list to select");
+                    if (row != null) row.Selected = true;
+                    r.Check(Probe.IsNew(r.Probe.Row(LateTicked)) && Probe.IsNew(row),
+                        "acknowledging a row keeps its mark for the rest of the session");
+                })
                 .At(6600, "choose the comment, and strip the attributes from the files", r =>
                 {
                     r.Probe.CommentMode.Checked = true;
@@ -437,16 +453,19 @@ namespace PluginStepCodegen.SlowHarness
                 })
                 .At(6700, "close and open once more", r => r.Reopen(Environment))
                 .At(6800, "press Load", r => r.Probe.PressLoad())
-                .At(9000, "nothing is new now", r =>
+                .At(9000, "only the row nobody looked at is new", r =>
                 {
                     var contoso = r.Probe.Row(Contoso);
                     r.Check(contoso != null && contoso.Checked, Contoso + " should be ticked a third time");
-                    r.Check(r.Probe.Assemblies.Items.Cast<ListViewItem>().All(i => !Probe.IsNew(i)),
-                        "everything on the assembly list was there last time; none of it should be marked new");
+                    r.Check(Probe.IsNew(r.Probe.Row(Late)),
+                        Late + " was marked new last time and never ticked, selected or hovered; it should be new again");
+                    r.Check(!Probe.IsNew(r.Probe.Row(LateTicked)), LateTicked + " was ticked last time and should not be new");
+                    r.Check(r.Probe.Assemblies.Items.Cast<ListViewItem>().Count(Probe.IsNew) == 1,
+                        "only " + Late + " should be marked new on the assembly list");
                     r.Check(r.Probe.Classes.Items.Cast<ListViewItem>().All(i => !Probe.IsNew(i)),
-                        "everything on the class list was there last time; none of it should be marked new");
-                    r.Check(!r.Probe.Status.Contains("new"),
-                        "the status line should count nothing new, and reads \"" + r.Probe.Status + "\"");
+                        "LateArrivalPlugin was selected last time; nothing on the class list should be marked new");
+                    r.Check(r.Probe.Status.StartsWith("1 new"),
+                        "the status line should lead with the one new assembly, and reads \"" + r.Probe.Status + "\"");
                 })
                 // A beat of its own and well after the load: the preview waits for the classes,
                 // which on this third opening can take longer than the beat above allows.
