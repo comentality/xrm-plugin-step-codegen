@@ -12,19 +12,11 @@
     <readme>docs\README.md</readme>
     <description>Document your registered plugin steps in your existing C# code, as Xrm Tools attributes or a summary comment. Reads the steps and images registered in a Dataverse environment and writes them into the plugin classes they run, so registration shows up in code review, diffs and git history.</description>
     <releaseNotes>v1.5.0
-- Every assembly on screen now gets its Source numbers, read quietly in the background after Load.
-- A new assembly or class scrolled out of sight now shows a "↓ 1 new" tag at the list's edge; click it to go there.
-- A new row now stays marked new in later sessions until you tick, select or hover it.
-- The status line now leads with the count of new assemblies, in green, where cutting it short never reaches.
-- A class now carries attributes or the summary comment, never both: writing one mode removes the other.
-- The tool opens on the mode your source files are already in, attributes or summary comment.
-- Before anything is loaded, the source folder box gets the room to show its whole path.
-- Your last folder and output mode come back as soon as the tool opens, not only after Load.
-- Tooltips now answer for the cell under the pointer, show sooner, and work while XrmToolBox is in the background.
-- Selecting a class also highlights the assembly it came from.
-- Write to Files now shows which class it is on while it works, not just a box that says Writing.
-- Create Attribute Definitions File leaves an up-to-date file alone instead of asking to overwrite it.
-- Plugin Step Codegen now needs XrmToolBox 1.2025.10 or later, the version it is built against.
+- New assemblies are now more visible.
+- More information in hover cards!
+- Remember more about your documenting style.
+- Warn if comments are overwritten by Xrm Tools attributes, and vice versa.
+- Load unselected assembly metadata in the background.
 Full changelog, with screenshots: https://github.com/comentality/xrm-plugin-step-codegen/releases/tag/v1.5.0
 
 v1.4.1

@@ -2,82 +2,96 @@
 
 ## 1.5.0
 
-- **Every assembly on screen now gets its Source numbers, read quietly in the background after Load.**
-  Only ticked assemblies used to have them. The rows the switches and the filter show are read
-  ten at a time, with no panel and no dialog; a tick always goes first, and Write never waits
-  for rows you did not tick. A row that could not be read says `?`, with the reason in its
-  tooltip, and the status line counts it as `not read`; ticking it tries again. A class
-  registered by an assembly you did not tick is no longer reported as **In folder, not
-  registered**, and that group says *still loading* until the last batch is in.
+- **New assemblies are now more visible.**
+  - **A new assembly or class scrolled out of sight now shows a "↓ 1 new" tag at the list's edge; click it to go there.**
+    The green mark was on the row, so a new row below the fold showed nothing at all. The tag
+    sits at the bottom edge, or the top for a row scrolled past. A click brings the nearest new
+    row to the middle of the list, with any other new rows that fit around it, and selects or
+    ticks nothing.
 
-  ![Source numbers on assemblies nobody ticked](assets/changelog-source-everywhere.png)
-- **A new assembly or class scrolled out of sight now shows a "↓ 1 new" tag at the list's edge; click it to go there.**
-  The green mark was on the row, so a new row below the fold showed nothing at all. The tag
-  sits at the bottom edge, or the top for a row scrolled past. A click brings the nearest new
-  row to the middle of the list, with any other new rows that fit around it, and selects or
-  ticks nothing.
+    ![The new-row tag at the bottom of the assembly list](assets/changelog-new-tag.png)
 
-  ![The new-row tag at the bottom of the assembly list](assets/changelog-new-tag.png)
-- **A new row now stays marked new in later sessions until you tick, select or hover it.**
-  It used to count as seen the moment it was marked, so a new row you missed was old by the
-  next time you opened the environment. An assembly nobody ticked now also says in its tooltip
-  how many of its classes are new.
-- **The status line now leads with the count of new assemblies, in green, where cutting it short never reaches.**
-  The count was the last thing on a line that gets cut short, so it was the part that went.
-  It now comes first, as in `1 new · 3 assemblies · 12 of 12 classes`.
+  - **A new row now stays marked new in later sessions until you tick, select or hover it.**
+    It used to count as seen the moment it was marked, so a new row you missed was old by the
+    next time you opened the environment. An assembly nobody ticked now also says in its tooltip
+    how many of its classes are new.
 
-  ![The status line with the new count first](assets/changelog-new-count.png)
-- Slow bench: five `survey-*` scenarios for the background survey. The scenarios about the
-  ticked lane filter the list to nothing before Load and tick one row back in, so they still
-  reach it. `ui.ps1 -Cue` checks the new-row tag, where a click on it lands and that the count
-  is drawn green, and crops both for this file.
-- **A class now carries attributes or the summary comment, never both: writing one mode removes the other.**
-  Before, switching modes left the other block behind to go stale, and stale attributes are
-  read back by Xrm Tools when it registers the assembly. The source column now says
-  **has comment** or **has attributes** for a class still in the other mode, and Write turns
-  it over. Attributes carry no marker of their own, so a comment-mode write removes every
-  `[Plugin]`, `[Step]` and `[Image]` above the class, whoever wrote them.
+  - **The status line now leads with the count of new assemblies, in green, where cutting it short never reaches.**
+    The count was the last thing on a line that gets cut short, so it was the part that went.
+    It now comes first, as in `1 new · 3 assemblies · 12 of 12 classes`.
 
-  ![Classes written as attributes, seen in comment mode](assets/changelog-other-mode.png)
-- **The tool opens on the mode your source files are already in, attributes or summary comment.**
-  The first time it reads a folder it picks whichever most of the listed classes carry, and
-  the scan line says so. A folder with neither falls back to the mode you used last time on
-  that environment. It used to open on attributes every time, which, now that a write
-  replaces the other mode, would turn every ticked file over after one careless press.
-  Switching by hand is never overruled by a later scan of the same folder.
-- **Before anything is loaded, the source folder box gets the room to show its whole path.**
+    ![The status line with the new count first](assets/changelog-new-count.png)
+
+- **More information in hover cards!**
+  - **Tooltips now answer for the cell under the pointer, show sooner, and work while XrmToolBox is in the background.**
+    The state cell in both class lists says only what a Write would do there, such as "Write will
+    replace Summary Comment with Xrm Tools attributes." A file in the middle pane names its
+    assembly and class, then that sentence; its path joins them only when the cell cuts it short.
+    An assembly's name tells its key, whether it came in a managed solution and how it is
+    isolated; its Source cell says what the roll-up means. The status line under the filter
+    spells out each of its counts. The tip shows after a quarter of a second, and moving to the
+    next cell swaps it straight away.
+
+- **Remember more about your documenting style.**
+  - **The tool opens on the mode your source files are already in, attributes or summary comment.**
+    The first time it reads a folder it picks whichever most of the listed classes carry, and
+    the scan line says so. A folder with neither falls back to the mode you used last time on
+    that environment. It used to open on attributes every time, which, now that a write
+    replaces the other mode, would turn every ticked file over after one careless press.
+    Switching by hand is never overruled by a later scan of the same folder.
+
+  - **Your last folder and output mode come back as soon as the tool opens, not only after Load.**
+    Before, a reopened tool sat on an empty folder box and attribute mode until Load put them
+    back. The ticks still wait for Load, since they need the assembly list.
+
+    ![Folder and mode restored before Load](assets/changelog-restored-on-open.png)
+
+- **Warn if comments are overwritten by Xrm Tools attributes, and vice versa.**
+  - **A class now carries attributes or the summary comment, never both: writing one mode removes the other.**
+    Before, switching modes left the other block behind to go stale, and stale attributes are
+    read back by Xrm Tools when it registers the assembly. The source column now says
+    **has comment** or **has attributes** for a class still in the other mode, and Write turns
+    it over. Attributes carry no marker of their own, so a comment-mode write removes every
+    `[Plugin]`, `[Step]` and `[Image]` above the class, whoever wrote them.
+
+    ![Classes written as attributes, seen in comment mode](assets/changelog-other-mode.png)
+
+- **Load unselected assembly metadata in the background.**
+  - **Every assembly on screen now gets its Source numbers, read quietly in the background after Load.**
+    Only ticked assemblies used to have them. The rows the switches and the filter show are read
+    ten at a time, with no panel and no dialog; a tick always goes first, and Write never waits
+    for rows you did not tick. A row that could not be read says `?`, with the reason in its
+    tooltip, and the status line counts it as `not read`; ticking it tries again. A class
+    registered by an assembly you did not tick is no longer reported as **In folder, not
+    registered**, and that group says *still loading* until the last batch is in.
+
+    ![Source numbers on assemblies nobody ticked](assets/changelog-source-everywhere.png)
+
+### Also in this release
+
+- Before anything is loaded, the source folder box gets the room to show its whole path.
   The empty assembly lists used to keep their width and squeeze the path down to "C:\User".
   Until assemblies are listed, the source column is sized first and the left pane takes what
   is left; once they load, the panes share the window by what they hold, as before.
 
   ![The source folder row with its full path showing](assets/changelog-folder-first.png)
-- **Your last folder and output mode come back as soon as the tool opens, not only after Load.**
-  Before, a reopened tool sat on an empty folder box and attribute mode until Load put them
-  back. The ticks still wait for Load, since they need the assembly list.
-
-  ![Folder and mode restored before Load](assets/changelog-restored-on-open.png)
-- **Tooltips now answer for the cell under the pointer, show sooner, and work while XrmToolBox is in the background.**
-  The state cell in both class lists says only what a Write would do there, such as "Write will
-  replace Summary Comment with Xrm Tools attributes." A file in the middle pane names its
-  assembly and class, then that sentence; its path joins them only when the cell cuts it short.
-  An assembly's name tells its key, whether it came in a managed solution and how it is
-  isolated; its Source cell says what the roll-up means. The status line under the filter
-  spells out each of its counts. The tip shows after a quarter of a second, and moving to the
-  next cell swaps it straight away.
-- **Selecting a class also highlights the assembly it came from.**
+- Selecting a class also highlights the assembly it came from.
   Picking a row in either class list now selects its assembly in the top-left list, beside the
   echo between the two class lists that was already there.
-
-- **Write to Files now shows which class it is on while it works, not just a box that says Writing.**
+- Write to Files now shows which class it is on while it works, not just a box that says Writing.
   The progress box says when it is reading the folder, then counts "Writing 37 of 100" with the
   class name, so a slow disk or a busy virus scanner no longer looks like a hang.
-- **Create Attribute Definitions File leaves an up-to-date file alone instead of asking to overwrite it.**
+- Create Attribute Definitions File leaves an up-to-date file alone instead of asking to overwrite it.
   It only asks when the file in the folder says something different: "Modified version of
   XrmToolsMetaAttributes.cs already exists in that folder. Overwrite it?" Differences in line
   endings or a byte order mark don't count, so git sees no change.
-- **Plugin Step Codegen now needs XrmToolBox 1.2025.10 or later, the version it is built against.**
+- Plugin Step Codegen now needs XrmToolBox 1.2025.10 or later, the version it is built against.
   It was built against 1.2025.7 before, and the package now declares the new minimum. Update an
   older XrmToolBox before updating the tool.
+- Slow bench: five `survey-*` scenarios for the background survey. The scenarios about the
+  ticked lane filter the list to nothing before Load and tick one row back in, so they still
+  reach it. `ui.ps1 -Cue` checks the new-row tag, where a click on it lands and that the count
+  is drawn green, and crops both for this file.
 
 ## 1.4.1
 
