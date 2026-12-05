@@ -2,6 +2,14 @@
 
 Parked ideas, newest first. Each dated.
 
+## Publish to NuGet with Trusted Publishing, not an API key (2026-12-05)
+
+nuget.org caps new API keys at 30 days, so `publish.ps1` meets an expired key on almost every
+release (1.4.0 and 1.5.0 both did). Trusted Publishing lets a GitHub Actions workflow push with
+no key at all: a workflow triggered by the release tag, packing and pushing the same nupkg that
+goes on the GitHub release. The same applies to xrm-events-2-code and xrm-document-x-ray, which
+share the key.
+
 ## Find the lowest XrmToolBox the tool runs on (2026-12-05)
 
 The XrmToolBoxPackage reference sets the oldest XrmToolBox that can load the tool; it is
