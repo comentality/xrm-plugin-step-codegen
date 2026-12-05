@@ -55,11 +55,11 @@ namespace PluginStepCodegen.SlowHarness
         /// </summary>
         public void Connect(string environment)
         {
-            Control.ConnectionDetail = new ConnectionDetail
+            Control.UpdateConnection(Service, new ConnectionDetail
             {
                 ConnectionName = environment,
                 EnvironmentId = environment
-            };
+            }, "", null);
         }
 
         /// <summary>

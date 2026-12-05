@@ -960,6 +960,7 @@ namespace PluginStepCodegen
         {
             base.OnLoad(e);
             LaySplitters();
+            RestoreFolderAndMode();
             RenderPreview();
             // Fit now rather than a tick later, or the opening distances flash first.
             FitPanes();
@@ -1510,38 +1511,92 @@ namespace PluginStepCodegen
                         _excludedTypes.Add(id);
                     }
 
-                    // A folder already typed is this session's answer and outranks last session's.
-                    if (_txtFolder.Text.Trim().Length == 0 && !string.IsNullOrWhiteSpace(memory.Folder))
+                    if (!string.Equals(key, _openedKey, StringComparison.Ordinal))
                     {
-                        _txtFolder.Text = memory.Folder;
-                    }
-
-                    // A Write replaces the other mode's output, so opening on the wrong mode
-                    // and pressing it would turn every ticked file over to that mode.
-                    // A file from before the mode was remembered says nothing, and leaves the
-                    // radio as it is rather than guessing.
-                    if (memory.CommentMode.HasValue)
-                    {
-                        _restoringMode = true;
-                        try
-                        {
-                            _rbComment.Checked = memory.CommentMode.Value;
-                            _rbAttributes.Checked = !memory.CommentMode.Value;
-                        }
-                        finally
-                        {
-                            _restoringMode = false;
-                        }
-
-                        // The handler was held off, so what follows from the mode - the preview
-                        // and the definitions button - is asked for here.
-                        UpdateButtonState();
+                        PutBackFolderAndMode(memory);
                     }
                 }
             }
 
             MarkNewAssemblies();
             SaveMemory();
+        }
+
+        /// <summary>
+        /// The environment whose folder and mode were put back when the tool learnt its
+        /// connection, so the first Load does not put them back a second time over whatever
+        /// was chosen in between.
+        /// </summary>
+        private string _openedKey;
+
+        /// <summary>
+        /// Puts the folder and the mode back as soon as the connection is known, so the empty
+        /// view before Load already shows the folder to work in and the mode the next Write
+        /// would use. The ticks wait for Load: they need the assembly list to mean anything.
+        /// </summary>
+        public override void UpdateConnection(IOrganizationService newService, ConnectionDetail detail, string actionName = "", object parameter = null)
+        {
+            base.UpdateConnection(newService, detail, actionName, parameter);
+            // Before the handle exists the folder scan has nothing to report to; OnLoad asks again.
+            if (IsHandleCreated) RestoreFolderAndMode();
+        }
+
+        private void RestoreFolderAndMode()
+        {
+            var key = MemoryKey();
+            if (key == null || string.Equals(key, _openedKey, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _openedKey = key;
+            SessionMemory memory = null;
+            try
+            {
+                SettingsManager.Instance.TryLoad(typeof(PluginStepCodegenControl), out memory, MemoryName(key));
+            }
+            catch (Exception)
+            {
+                // Unreadable is a first visit; Load will say the same.
+            }
+
+            if (memory != null)
+            {
+                PutBackFolderAndMode(memory);
+                // Now rather than a tick later, or the path shows clipped first.
+                FitPanes();
+            }
+        }
+
+        private void PutBackFolderAndMode(SessionMemory memory)
+        {
+            // A folder already typed is this session's answer and outranks last session's.
+            if (_txtFolder.Text.Trim().Length == 0 && !string.IsNullOrWhiteSpace(memory.Folder))
+            {
+                _txtFolder.Text = memory.Folder;
+            }
+
+            // A Write replaces the other mode's output, so opening on the wrong mode
+            // and pressing it would turn every ticked file over to that mode.
+            // A file from before the mode was remembered says nothing, and leaves the
+            // radio as it is rather than guessing.
+            if (memory.CommentMode.HasValue)
+            {
+                _restoringMode = true;
+                try
+                {
+                    _rbComment.Checked = memory.CommentMode.Value;
+                    _rbAttributes.Checked = !memory.CommentMode.Value;
+                }
+                finally
+                {
+                    _restoringMode = false;
+                }
+
+                // The handler was held off, so what follows from the mode - the preview
+                // and the definitions button - is asked for here.
+                UpdateButtonState();
+            }
         }
 
         /// <summary>

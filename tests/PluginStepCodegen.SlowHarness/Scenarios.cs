@@ -111,6 +111,15 @@ namespace PluginStepCodegen.SlowHarness
                     };
                 })
                 .At(2700, "open the tool again", r => r.Reopen(Environment))
+                .At(2750, "before Load: the folder and the mode are back", r =>
+                {
+                    // The empty view shows the folder to work in and the mode a Write would use;
+                    // only the ticks wait for the assembly list.
+                    r.Check(string.Equals(r.Probe.Folder.Text, r.Folder, StringComparison.OrdinalIgnoreCase),
+                        "the folder should be back before Load, and the box reads \"" + r.Probe.Folder.Text + "\"");
+                    r.Check(r.Probe.CommentMode.Checked && !r.Probe.AttributeMode.Checked,
+                        "the remembered summary comment should be the mode before Load");
+                })
                 .At(2800, "press Load", r => r.Probe.PressLoad())
                 .At(5000, "read what came back", r =>
                 {

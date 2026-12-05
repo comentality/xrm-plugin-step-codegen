@@ -22,6 +22,11 @@
   is left; once they load, the panes share the window by what they hold, as before.
 
   ![The source folder row with its full path showing](assets/changelog-folder-first.png)
+- **Your last folder and output mode come back as soon as the tool opens, not only after Load.**
+  Before, a reopened tool sat on an empty folder box and attribute mode until Load put them
+  back. The ticks still wait for Load, since they need the assembly list.
+
+  ![Folder and mode restored before Load](assets/changelog-restored-on-open.png)
 
 - **Write to Files now shows which class it is on while it works, not just a box that says Writing.**
   The progress box says when it is reading the folder, then counts "Writing 37 of 100" with the

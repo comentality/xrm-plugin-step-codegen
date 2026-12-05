@@ -92,13 +92,14 @@ which happens on-premises — says so in its tooltip instead.
 
 ## What is remembered
 
-The ticks on both lists and the source folder, per environment. The first **Load
-Assemblies** after opening the tool puts them back: the assemblies you had ticked are ticked
-again, the classes you had unticked stay unticked, and the folder box is filled in unless
-you have already typed one. An assembly that has gone from the environment since is simply
+The ticks on both lists, the source folder and the output mode, per environment. The folder
+and the mode come back as soon as the tool opens on a connection; the folder box is filled
+in unless you have already typed one. The ticks wait for the first **Load Assemblies**,
+since they need the list: the assemblies you had ticked are ticked again and the classes you
+had unticked stay unticked. An assembly that has gone from the environment since is simply
 not ticked back.
 
-Only that first load restores. Pressing **Load Assemblies** again in the same session starts
+Only that first load restores ticks. Pressing **Load Assemblies** again in the same session starts
 over, as it always has, and **Refresh** keeps whatever you have. The memory is written as
 you go rather than when the tab closes, so a crash costs nothing.
 
