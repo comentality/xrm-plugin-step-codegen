@@ -23,10 +23,16 @@ namespace PluginStepCodegen
     public sealed class CellTips
     {
         /// <summary>How long the pointer rests on a cell before its tip shows.</summary>
-        private const int RestMs = 250;
+        internal const int RestMs = 250;
 
         /// <summary>From one tip straight to the next cell's, the wait is all but gone.</summary>
         private const int ReshowMs = 40;
+
+        /// <summary>How far below the pointer a tip starts: just under it, where Windows puts its own.</summary>
+        internal static int Drop
+        {
+            get { return SystemInformation.CursorSize.Height * 2 / 3; }
+        }
 
         private readonly ListView _list;
         private readonly ToolTip _tip = new ToolTip { ShowAlways = true, UseAnimation = false, UseFading = false };
@@ -95,9 +101,7 @@ namespace PluginStepCodegen
                 return;
             }
 
-            // Just under the pointer, where Windows puts its own.
-            var drop = SystemInformation.CursorSize.Height * 2 / 3;
-            _tip.Show(text, _list, at.X, at.Y + drop, 30000);
+            _tip.Show(text, _list, at.X, at.Y + Drop, 30000);
             _showing = true;
         }
 

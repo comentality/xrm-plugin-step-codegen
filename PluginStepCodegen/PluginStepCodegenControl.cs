@@ -143,6 +143,9 @@ namespace PluginStepCodegen
         private TextBox _txtFilter;
         private CheckBox _chkAllAssemblies;
         private Label _lblStatus;
+
+        /// <summary>The status line's counts said out in full, for its tip; null when the line says it all.</summary>
+        private string _statusNote;
         private ListView _lvAssemblies;
         private ListView _lvTypes;
 
@@ -412,16 +415,26 @@ namespace PluginStepCodegen
             };
             _chkAllAssemblies.Click += (s, e) => CheckAllAssemblies(_chkAllAssemblies.CheckState != CheckState.Checked);
 
-            _lblStatus = new Label
+            _lblStatus = new StatusLabel
             {
                 AutoSize = false,
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleLeft,
-                AutoEllipsis = true,
                 ForeColor = SystemColors.GrayText,
                 Margin = new Padding(0),
                 Text = "Load the assemblies to start."
             };
+            // The line is a run of counts cut short; the tip says each one out in full.
+            new ControlTip(_lblStatus, () =>
+            {
+                var cut = ((StatusLabel)_lblStatus).CutShort;
+                if (string.IsNullOrEmpty(_statusNote))
+                {
+                    return cut ? _lblStatus.Text : null;
+                }
+
+                return cut ? _lblStatus.Text + "\r\n\r\n" + _statusNote : _statusNote;
+            });
 
             // Both on one wrapping row of their own: in a cell of the grid the button would set the
             // width of the whole first column and the filter box would start where it ends.
@@ -454,11 +467,11 @@ namespace PluginStepCodegen
                 MultiSelect = true,
                 CheckBoxes = true,
                 HideSelection = false,
-                // The Source cell is a roll-up, and three of its states are silences that look
-                // alike. The row says which one it is when asked.
-                ShowItemToolTips = true,
                 Font = _listFont
             };
+            // The Source cell is a roll-up, and three of its states are silences that look
+            // alike: it says which one it is when asked. The name says what the row cannot.
+            new CellTips(_lvAssemblies);
             _lvAssemblies.Columns.Add("Assembly");
             // No column for isolation. Dataverse online forces the sandbox on everything that is
             // not Microsoft's, and the Microsoft switch hides the rows where that is not so, which
@@ -1891,6 +1904,7 @@ namespace PluginStepCodegen
                     Checked = _checkedAssemblies.Contains(assembly.Id),
                     UseItemStyleForSubItems = false
                 };
+                item.SubItems[0].Tag = AssemblyTip(assembly);
                 item.SubItems.Add(string.Empty);
                 _lvAssemblies.Items.Add(item);
             }
@@ -2262,6 +2276,7 @@ namespace PluginStepCodegen
             // A dialog is read once and dismissed. What is left on screen afterwards has to say
             // why the list is short, or an environment that could not be reached reads exactly
             // like an environment with nothing in it.
+            _statusNote = null;
             if (_fetchTrouble != null)
             {
                 _lblStatus.Text = _fetchTrouble;
@@ -2280,6 +2295,8 @@ namespace PluginStepCodegen
 
             if (chosen == 0)
             {
+                _statusNote = fresh == 0 ? null : Counted(fresh, "assembly is", "assemblies are")
+                                                  + " new since you last had this environment open.";
                 _lblStatus.Text =
                     _assemblies.Count == 0 ? "Load the assemblies to start." :
                     shown == 0 ? "Nothing matches." :
@@ -2303,6 +2320,24 @@ namespace PluginStepCodegen
             // The count of classes is a count of what has arrived, and says so while any of it is
             // still on its way: "3 assemblies · 5 of 5 classes" is a complete-sounding sentence
             // about a list with two assemblies missing from it.
+            var notes = new List<string>
+            {
+                Counted(chosen, "assembly", "assemblies") + " ticked"
+                + (hidden == 0 ? "." : ", " + hidden + " of them out of view behind the filter or the "
+                                       + "Microsoft's and Managed switches."),
+                _lvTypes.CheckedItems.Count + " of " + Counted(_lvTypes.Items.Count, "class", "classes")
+                + " ticked to document."
+            };
+            if (_typesInFlight.Count > 0)
+                notes.Add(Counted(_typesInFlight.Count, "assembly is", "assemblies are") + " still loading, so the class count is not final.");
+            if (fresh > 0)
+                notes.Add(Counted(fresh, "assembly is", "assemblies are") + " new since you last had this environment open.");
+            if (empty > 0)
+                notes.Add(Counted(empty, "ticked assembly has", "ticked assemblies have") + " no steps registered, so nothing to document.");
+            if (profiled > 0)
+                notes.Add(Counted(profiled, "step is", "steps are") + " being profiled in the Plugin Registration Tool.");
+            _statusNote = string.Join("\r\n", notes);
+
             _lblStatus.Text = chosen + " assemblies · "
                 + _lvTypes.CheckedItems.Count + " of " + _lvTypes.Items.Count + " classes"
                 + (_typesInFlight.Count == 0 ? string.Empty : " · " + _typesInFlight.Count + " still loading")
@@ -2310,6 +2345,12 @@ namespace PluginStepCodegen
                 + (fresh == 0 ? string.Empty : " · " + fresh + " new")
                 + (empty == 0 ? string.Empty : " · " + empty + " with no steps")
                 + (profiled == 0 ? string.Empty : " · " + profiled + (profiled == 1 ? " step" : " steps") + " being profiled");
+        }
+
+        /// <summary>"1 assembly is", "3 assemblies are": a count with the words that agree with it.</summary>
+        private static string Counted(int n, string one, string many)
+        {
+            return n + " " + (n == 1 ? one : many);
         }
 
         /// <summary>
@@ -2807,7 +2848,7 @@ namespace PluginStepCodegen
                 {
                     cell.Text = "…";
                     cell.ForeColor = SystemColors.GrayText;
-                    item.ToolTipText = RowNote(assembly, "Reading its registered classes.");
+                    cell.Tag = "Reading its registered classes.";
                     continue;
                 }
 
@@ -2815,7 +2856,7 @@ namespace PluginStepCodegen
                 if (!_typesByAssembly.TryGetValue(assembly.Id, out types))
                 {
                     cell.Text = string.Empty;
-                    item.ToolTipText = RowNote(assembly, "Tick it to read what is registered in it.");
+                    cell.Tag = "Tick it to read what is registered in it.";
                     continue;
                 }
 
@@ -2827,15 +2868,14 @@ namespace PluginStepCodegen
                 {
                     cell.Text = "—";
                     cell.ForeColor = SystemColors.GrayText;
-                    item.ToolTipText = RowNote(assembly, "Registered, but no step is registered against any class in it.");
+                    cell.Tag = "Registered, but no step is registered against any class in it.";
                     continue;
                 }
 
                 if (scan == null)
                 {
                     cell.Text = string.Empty;
-                    item.ToolTipText = RowNote(assembly,
-                        types.Count + " classes. Choose the source folder to match them against.");
+                    cell.Tag = types.Count + " classes. Choose the source folder to match them against.";
                     continue;
                 }
 
@@ -2875,24 +2915,36 @@ namespace PluginStepCodegen
                 if (missing > 0) trouble.Add(missing + " with no file");
                 if (ambiguous > 0) trouble.Add(ambiguous + " declared in more than one file");
                 if (stale > 0) trouble.Add(stale + " written before and now out of date");
-                item.ToolTipText = RowNote(assembly, found + " of " + types.Count + " classes matched to a file"
-                    + (trouble.Count == 0 ? "." : " · " + string.Join(" · ", trouble)));
+                cell.Tag = found + " of " + types.Count + " classes matched to a file"
+                           + (trouble.Count == 0 ? "." : " · " + string.Join(" · ", trouble));
             }
 
             RequestFit();
         }
 
         /// <summary>
-        /// A row's tooltip: what its cell means, and the one thing the Isolation column was there
-        /// for. Sandbox is every row's answer on Dataverse online, which is why it is no longer a
-        /// column; anything else is a real surprise and is worth the line.
+        /// The tip on an assembly's name: the name itself only when the cell cuts it short, then
+        /// what the row has no column for - its key, whether it came in a managed solution, and
+        /// the isolation that used to be a column until it read "Sandbox" all the way down -
+        /// then anything worth knowing about it. Asked when it shows, so it is never stale.
         /// </summary>
-        private string RowNote(AssemblyInfo assembly, string state)
+        private Func<bool, string> AssemblyTip(AssemblyInfo assembly)
         {
-            return state
-                   + (assembly.IsolationMode == 2 ? string.Empty : "\r\nRegistered outside the sandbox, in full trust.")
-                   + (_newAssemblies.Contains(assembly.Id) ? "\r\n" + NewNote : string.Empty)
-                   + ProfiledNote(ProfiledSteps(assembly));
+            return cutShort =>
+            {
+                var lines = new List<string>();
+                if (cutShort)
+                {
+                    lines.Add("assembly: " + assembly.Name);
+                }
+
+                lines.Add("public key token: " + (string.IsNullOrEmpty(assembly.PublicKeyToken) ? "none" : assembly.PublicKeyToken));
+                lines.Add("solution: " + (assembly.IsManaged ? "managed" : "unmanaged"));
+                lines.Add("isolation: " + (assembly.IsolationMode == 2 ? "sandbox" : "none, full trust"));
+                var notes = (_newAssemblies.Contains(assembly.Id) ? "\r\n" + NewNote : string.Empty)
+                            + ProfiledNote(ProfiledSteps(assembly));
+                return string.Join("\r\n", lines) + (notes.Length == 0 ? string.Empty : "\r\n" + notes);
+            };
         }
 
         /// <summary>

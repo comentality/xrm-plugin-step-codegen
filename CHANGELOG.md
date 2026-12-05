@@ -31,7 +31,10 @@
   The state cell in both class lists says only what a Write would do there, such as "Write will
   replace Summary Comment with Xrm Tools attributes." A file in the middle pane names its
   assembly and class, then that sentence; its path joins them only when the cell cuts it short.
-  The tip shows after a quarter of a second, and moving to the next cell swaps it straight away.
+  An assembly's name tells its key, whether it came in a managed solution and how it is
+  isolated; its Source cell says what the roll-up means. The status line under the filter
+  spells out each of its counts. The tip shows after a quarter of a second, and moving to the
+  next cell swaps it straight away.
 - **Selecting a class also highlights the assembly it came from.**
   Picking a row in either class list now selects its assembly in the top-left list, beside the
   echo between the two class lists that was already there.

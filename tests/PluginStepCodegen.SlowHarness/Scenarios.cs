@@ -148,7 +148,8 @@ namespace PluginStepCodegen.SlowHarness
                     r.Check(!Probe.IsNew(ticked), "AccountPreValidationPlugin was there last time and should not be marked new");
 
                     var lateRow = r.Probe.Row(Late);
-                    r.Check(lateRow != null && lateRow.ToolTipText.Contains("New since"),
+                    var lateTip = lateRow == null ? null : lateRow.SubItems[0].Tag as Func<bool, string>;
+                    r.Check(lateTip != null && lateTip(false).Contains("New since"),
                         "the new assembly's tooltip should say why it is marked");
                     r.Check(r.Probe.Status.Contains("1 new"),
                         "the status line should count the new assembly, and reads \"" + r.Probe.Status + "\"");
