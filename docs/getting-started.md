@@ -9,7 +9,7 @@ way every other one does:
 2. **Tool Library** → search for **Plugin Step Codegen** → **Install**.
 3. Restart XrmToolBox when it asks.
 
-It needs XrmToolBox 1.2025.10 or later and the .NET Framework 4.8 runtime that XrmToolBox
+It needs XrmToolBox 1.2025.7 or later and the .NET Framework 4.8 runtime that XrmToolBox
 itself requires. There is nothing else to install, and nothing to configure.
 
 To install a build of your own instead, `.\build.ps1` in this repository compiles the tool

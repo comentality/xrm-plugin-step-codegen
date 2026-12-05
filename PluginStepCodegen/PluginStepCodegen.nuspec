@@ -65,7 +65,7 @@ v1.0.0
     <tags>XrmToolBox Dynamics365 CRM PowerPlatform Dataverse Plugin Registration Documentation Codegen XrmTools</tags>
     <dependencies>
       <group targetFramework=".NETFramework4.8">
-        <dependency id="XrmToolBox" version="1.2025.10.74" />
+        <dependency id="XrmToolBox" version="1.2025.7.71" />
       </group>
     </dependencies>
   </metadata>

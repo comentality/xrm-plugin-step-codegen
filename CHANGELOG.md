@@ -85,9 +85,6 @@
   It only asks when the file in the folder says something different: "Modified version of
   XrmToolsMetaAttributes.cs already exists in that folder. Overwrite it?" Differences in line
   endings or a byte order mark don't count, so git sees no change.
-- Plugin Step Codegen now needs XrmToolBox 1.2025.10 or later, the version it is built against.
-  It was built against 1.2025.7 before, and the package now declares the new minimum. Update an
-  older XrmToolBox before updating the tool.
 - Slow bench: five `survey-*` scenarios for the background survey. The scenarios about the
   ticked lane filter the list to nothing before Load and tick one row back in, so they still
   reach it. `ui.ps1 -Cue` checks the new-row tag, where a click on it lands and that the count
