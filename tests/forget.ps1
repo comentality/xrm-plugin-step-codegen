@@ -19,7 +19,9 @@
       .\forget.ps1 -Class Fabrikam.Dynamics.Sales.Plugins.Accounts.Creation.AccountCreateDefaultsPlugin
       .\forget.ps1 -Restore      # put back the file as it was before the last run
 
-    Names come from registrations.psd1; only the fixture's assemblies can be named.
+    Names come from registrations.psd1. Any other assembly can be given by its id:
+
+      .\forget.ps1 -Assembly 5e95aeb9-7a45-41ec-918f-f642ee5e0dfa
 #>
 
 param(
@@ -87,8 +89,9 @@ function Test-Id([string]$List, [string]$Id) {
 
 $changed = $false
 foreach ($name in $Assembly) {
-    $a = Find-Assembly $name
-    $id = "$prefix$($a.Block)000"
+    # Any assembly by its id - a Microsoft one, say, to have new rows mid-list - or a fixture one by name.
+    $parsed = [Guid]::Empty
+    $id = if ([Guid]::TryParse($name, [ref]$parsed)) { $parsed.ToString() } else { "$prefix$((Find-Assembly $name).Block)000" }
     $seen = Remove-Id "SeenAssemblies" $id
     $ticked = Remove-Id "CheckedAssemblies" $id
     [void](Remove-Id "UnreadAssemblies" $id)
