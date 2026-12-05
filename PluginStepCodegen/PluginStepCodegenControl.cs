@@ -74,6 +74,41 @@ namespace PluginStepCodegen
         /// </summary>
         private readonly HashSet<Guid> _typesInFlight = new HashSet<Guid>();
 
+        /// <summary>
+        /// The background survey: the rows on screen that nobody ticked, read a chunk at a time
+        /// so every row has its Source numbers. It shares the one lane with the ticks and gives
+        /// way to them; these are the assemblies its chunk out right now has asked for.
+        /// </summary>
+        private readonly HashSet<Guid> _surveyInFlight = new HashSet<Guid>();
+
+        /// <summary>
+        /// Assemblies whose classes could not be read this generation, and why. Nobody asked for
+        /// a survey, so a failed chunk raises no dialog; this is what stops the lane asking for
+        /// the same rows in a loop, and what the Source cell's "?" explains. A tick asks again.
+        /// </summary>
+        private readonly Dictionary<Guid, string> _surveyFailed = new Dictionary<Guid, string>();
+
+        /// <summary>
+        /// Ticked assemblies whose fetch was cancelled or failed. Neither lane asks for them
+        /// again until they are ticked again, which is what the status line tells somebody to do.
+        /// </summary>
+        private readonly HashSet<Guid> _calledOff = new HashSet<Guid>();
+
+        /// <summary>Calls off the survey's chunk, for Load, Refresh and closing the tab.</summary>
+        private System.Threading.CancellationTokenSource _surveyCancel;
+
+        /// <summary>
+        /// How many assemblies a survey chunk asks for. A tick made meanwhile waits for at most
+        /// one chunk, which is the same four round trips a tick costs.
+        /// </summary>
+        private const int SurveyChunk = 10;
+
+        /// <summary>
+        /// Set when what settled was a tick, which rebuilds the class list. A filter or a switch
+        /// only lets new rows into the survey, and leaves the class list where it is scrolled.
+        /// </summary>
+        private bool _settleRenders;
+
         /// <summary>Set between pressing Load or Refresh and the assembly list arriving.</summary>
         private bool _loadingAssemblies;
 
@@ -109,7 +144,47 @@ namespace PluginStepCodegen
         /// </summary>
         private bool Outstanding
         {
-            get { return _loadingAssemblies || _typesInFlight.Count > 0; }
+            get { return _loadingAssemblies || TickedLoading > 0; }
+        }
+
+        /// <summary>
+        /// How many ticked assemblies are on their way, down either lane. A survey of rows
+        /// nobody ticked never holds back Write; a ticked row riding in a survey chunk does.
+        /// </summary>
+        private int TickedLoading
+        {
+            get { return _typesInFlight.Count + _surveyInFlight.Count(_checkedAssemblies.Contains); }
+        }
+
+        /// <summary>
+        /// Whether the survey still owes rows on screen their classes. Holds back the two
+        /// findings that are claims about every registration there is - "In folder, not
+        /// registered" and "Registered, no steps" - on top of what <see cref="Outstanding"/>
+        /// holds back.
+        /// </summary>
+        private bool SurveyPending
+        {
+            get { return Outstanding || _surveyInFlight.Count > 0 || SurveyTargets().Count > 0; }
+        }
+
+        /// <summary>
+        /// What the survey would read next: the rows the switches and the filter show, minus what
+        /// is fetched, on its way, failed, or called off. Nothing at all without a connection or
+        /// an assembly list, which is every harness that fills the control by hand.
+        /// </summary>
+        private List<Guid> SurveyTargets()
+        {
+            if (Service == null || !_loaded || _loadingAssemblies)
+            {
+                return new List<Guid>();
+            }
+
+            return _lvAssemblies.Items.Cast<ListViewItem>()
+                .Select(i => ((AssemblyInfo)i.Tag).Id)
+                .Where(id => !_typesByAssembly.ContainsKey(id) && !_typesInFlight.Contains(id)
+                             && !_surveyInFlight.Contains(id) && !_surveyFailed.ContainsKey(id)
+                             && !_calledOff.Contains(id))
+                .ToList();
         }
 
         private bool _splittersLaid;
@@ -262,6 +337,9 @@ namespace PluginStepCodegen
         /// </summary>
         private readonly HashSet<Guid> _staleTypes = new HashSet<Guid>();
 
+        /// <summary>What a Write would do to each matched class, from the same render.</summary>
+        private readonly Dictionary<Guid, CodeFileWriter.WriteState> _writeStates = new Dictionary<Guid, CodeFileWriter.WriteState>();
+
         /// <summary>
         /// Which environment's memory the tool is keeping, or null while it is keeping none -
         /// before the first load, and in a harness that has no connection. Taken once, when the
@@ -372,7 +450,7 @@ namespace PluginStepCodegen
                 AutoSize = true,
                 Margin = new Padding(0, 5, 0, 4)
             };
-            _chkShowMicrosoft.CheckedChanged += (s, e) => RenderAssemblies();
+            _chkShowMicrosoft.CheckedChanged += (s, e) => { RenderAssemblies(); KickLane(); };
 
             // Everything else that arrived in a solution: an ISV's app, or your own in a build that
             // is no longer the one on disk. Documenting one is a real thing to want - the only
@@ -384,7 +462,7 @@ namespace PluginStepCodegen
                 AutoSize = true,
                 Margin = new Padding(12, 5, 0, 4)
             };
-            _chkShowManaged.CheckedChanged += (s, e) => RenderAssemblies();
+            _chkShowManaged.CheckedChanged += (s, e) => { RenderAssemblies(); KickLane(); };
 
             // No signature test settles every environment, and an ISV's app is not Microsoft's
             // and not yours either. Typing your own name is the answer that never needs one.
@@ -400,7 +478,7 @@ namespace PluginStepCodegen
                 Anchor = AnchorStyles.Left | AnchorStyles.Right,
                 Margin = new Padding(0, 0, 0, 4)
             };
-            _txtFilter.TextChanged += (s, e) => RenderAssemblies();
+            _txtFilter.TextChanged += (s, e) => { RenderAssemblies(); KickLane(); };
 
             // Tri-state, and driven from code only: the user's click means "everything" or
             // "nothing", never the third thing the box shows when the list is partly ticked.
@@ -485,8 +563,10 @@ namespace PluginStepCodegen
             _checkSettled.Tick += (s, e) =>
             {
                 _checkSettled.Stop();
-                LoadCheckedTypes();
-                SaveMemory();
+                var render = _settleRenders;
+                _settleRenders = false;
+                FetchNext(render);
+                if (render) SaveMemory();
             };
 
             _previewSettled = new Timer { Interval = 120 };
@@ -952,6 +1032,9 @@ namespace PluginStepCodegen
                 // A scan in flight checks the generation on arrival; bumping it here is what
                 // turns "the control is going away" into "that result is nobody's".
                 _scanGeneration++;
+                // The survey's chunk lands through a continuation of its own rather than
+                // WorkAsync, and its later round trips are worth calling off with the tab.
+                if (_surveyCancel != null) _surveyCancel.Cancel();
             }
 
             base.Dispose(disposing);
@@ -1369,6 +1452,14 @@ namespace PluginStepCodegen
         private int StartFetch()
         {
             _typesInFlight.Clear();
+            // The survey's chunk belongs to the old question too, and its later round trips are
+            // called off rather than left to land on nobody. What failed or was called off was
+            // about the old answer; this one gets asked afresh.
+            if (_surveyCancel != null) _surveyCancel.Cancel();
+            _surveyCancel = null;
+            _surveyInFlight.Clear();
+            _surveyFailed.Clear();
+            _calledOff.Clear();
             _fetchTrouble = null;
             return ++_fetchGeneration;
         }
@@ -1415,7 +1506,7 @@ namespace PluginStepCodegen
                     RestoreMemory();
                     RenderAssemblies();
                     // Not RenderTypes: ticks that came back from memory have their classes to fetch.
-                    LoadCheckedTypes();
+                    FetchNext();
                 }
             });
         }
@@ -1851,7 +1942,7 @@ namespace PluginStepCodegen
                     // since last session, and this is the press that brings it in.
                     MarkNewAssemblies();
                     RenderAssemblies();
-                    LoadCheckedTypes();
+                    FetchNext();
                     SaveMemory();
                 }
             });
@@ -1929,6 +2020,8 @@ namespace PluginStepCodegen
             if (e.Item.Checked)
             {
                 _checkedAssemblies.Add(assembly.Id);
+                // Ticking again is how a called-off or failed fetch is asked for once more.
+                _calledOff.Remove(assembly.Id);
             }
             else
             {
@@ -1945,6 +2038,18 @@ namespace PluginStepCodegen
             UpdateStatus();
 
             // Selecting rows and hitting space ticks them one at a time. Wait for the last one.
+            _settleRenders = true;
+            _checkSettled.Stop();
+            _checkSettled.Start();
+        }
+
+        /// <summary>
+        /// A filter or a switch has let rows onto the screen that the survey has not read. They
+        /// go into its next pass, through the same wait a tick takes, so a tick made in the same
+        /// moment is still the first thing asked for.
+        /// </summary>
+        private void KickLane()
+        {
             _checkSettled.Stop();
             _checkSettled.Start();
         }
@@ -1960,6 +2065,7 @@ namespace PluginStepCodegen
                 if (check)
                 {
                     _checkedAssemblies.Add(id);
+                    _calledOff.Remove(id);
                 }
                 else
                 {
@@ -1970,36 +2076,63 @@ namespace PluginStepCodegen
             _lvAssemblies.EndUpdate();
             _rendering = false;
 
-            LoadCheckedTypes();
+            FetchNext();
             SaveMemory();
         }
 
         /// <summary>
-        /// Fetches the types of every checked assembly not fetched already, in one round trip,
-        /// then puts the list back together.
+        /// The one lane to the environment, and what goes down it next: the ticked assemblies
+        /// first, then a chunk of the rows nobody ticked, then nothing. Called again whenever
+        /// either lands, so the lane keeps moving until there is nothing left to ask.
         ///
         /// One question at a time. A box ticked while a fetch is out does not start a second one:
         /// what is already on the wire is invisible to the arithmetic below, so a second fetch
         /// would ask for those rows again - and ticking five assemblies one at a time on the link
         /// where that hurts would put the first one on the wire five times. Whatever accumulates
         /// meanwhile is picked up when the answer lands, which also makes it one round trip for
-        /// the batch instead of one per tick.
+        /// the batch instead of one per tick. A survey chunk out at the time holds a tick back by
+        /// that one chunk; if the ticked row is in it, its classes arrive with it.
+        ///
+        /// <paramref name="render"/> rebuilds the class list, which only a tick, a load or a
+        /// landing ticked assembly calls for. Rebuilding it per survey chunk would throw away its
+        /// scroll and selection every few seconds for rows it does not even show.
         /// </summary>
-        private void LoadCheckedTypes()
+        private void FetchNext(bool render = true)
         {
-            if (_typesInFlight.Count > 0)
+            var surveying = false;
+            if (_typesInFlight.Count == 0 && _surveyInFlight.Count == 0)
             {
-                RenderTypes();
-                return;
+                var missing = _checkedAssemblies
+                    .Where(id => !_typesByAssembly.ContainsKey(id) && !_calledOff.Contains(id))
+                    .ToList();
+                if (missing.Count > 0)
+                {
+                    FetchTicked(missing);
+                    return;
+                }
+
+                surveying = StartSurvey();
             }
 
-            var missing = _checkedAssemblies.Where(id => !_typesByAssembly.ContainsKey(id)).ToList();
-            if (missing.Count == 0)
+            if (render)
             {
                 RenderTypes();
-                return;
             }
 
+            // The rows the chunk asked for say so before the answer rather than after.
+            if (surveying)
+            {
+                RenderScan();
+            }
+        }
+
+        /// <summary>
+        /// Fetches the ticked assemblies that have not been, in one round trip, behind
+        /// XrmToolBox's panel: somebody asked for these, so they get the Cancel button and, if it
+        /// goes wrong, a dialog.
+        /// </summary>
+        private void FetchTicked(List<Guid> missing)
+        {
             var generation = _fetchGeneration;
             _fetchTrouble = null;
             foreach (var id in missing)
@@ -2021,49 +2154,14 @@ namespace PluginStepCodegen
                 IsCancelable = true,
                 Work = (worker, args) =>
                 {
-                    var fetch = RegistrationQuery.GetPluginTypes(Service, missing, () => worker.CancellationPending);
-                    var types = fetch.Types;
-                    if (worker.CancellationPending)
+                    var fetched = FetchTypes(Service, missing, knownEntities, () => worker.CancellationPending);
+                    if (fetched == null)
                     {
                         args.Cancel = true;
                         return;
                     }
 
-                    var entities = types
-                        .SelectMany(t => t.Steps)
-                        .Select(s => s.PrimaryEntityName)
-                        .Where(e => !string.IsNullOrWhiteSpace(e)
-                                    && !string.Equals(e, "none", StringComparison.OrdinalIgnoreCase)
-                                    && !knownEntities.Contains(e))
-                        .Distinct(StringComparer.OrdinalIgnoreCase)
-                        .ToList();
-
-                    // The columns are garnish on the comment, never worth failing the load over.
-                    // Nothing is recorded on a miss, so the next load simply asks again.
-                    // Fetched even while the experimental switch is off - one light request buys the
-                    // toggle working instantly on whatever is already loaded.
-                    // It is also the last round trip of the four, so somebody who has given up
-                    // by now should not pay for it.
-                    var columns = new Dictionary<string, EntityColumnsInfo>();
-                    if (!worker.CancellationPending)
-                    {
-                        try
-                        {
-                            columns = RegistrationQuery.GetEntityColumns(Service, entities);
-                        }
-                        catch
-                        {
-                            columns = new Dictionary<string, EntityColumnsInfo>();
-                        }
-                    }
-
-                    if (worker.CancellationPending)
-                    {
-                        args.Cancel = true;
-                        return;
-                    }
-
-                    args.Result = new KeyValuePair<TypeFetch, Dictionary<string, EntityColumnsInfo>>(fetch, columns);
+                    args.Result = fetched.Value;
                 },
                 PostWorkCallBack = result =>
                 {
@@ -2079,57 +2177,211 @@ namespace PluginStepCodegen
 
                     // Neither of these records anything, so the assembly is exactly as unasked as
                     // it was: unticking and reticking asks again, which is the only way back from
-                    // either of them.
+                    // either of them. Until then neither lane asks for it, or the survey would
+                    // quietly go on asking for what somebody just called off.
                     if (result.Cancelled)
                     {
+                        _calledOff.UnionWith(missing);
                         _fetchTrouble = "Cancelled. Untick and tick again to ask once more.";
-                        RenderTypes();
+                        FetchNext();
                         return;
                     }
 
                     if (result.Error != null)
                     {
+                        _calledOff.UnionWith(missing);
+                        foreach (var id in missing)
+                        {
+                            _surveyFailed[id] = result.Error.Message;
+                        }
+
                         _fetchTrouble = "The registered steps could not be read: " + result.Error.Message;
-                        RenderTypes();
+                        FetchNext();
                         ShowErrorDialog(result.Error);
                         return;
                     }
 
-                    var fetched = (KeyValuePair<TypeFetch, Dictionary<string, EntityColumnsInfo>>)result.Result;
-                    foreach (var entry in fetched.Value)
-                    {
-                        _columnsByEntity[entry.Key] = entry.Value;
-                    }
+                    Record(missing, (KeyValuePair<TypeFetch, Dictionary<string, EntityColumnsInfo>>)result.Result);
 
-                    // Kept by name rather than by assembly: the folder is searched by class name
-                    // too, and which assembly a .cs file was compiled into is not knowable here.
-                    foreach (var name in fetched.Key.Stepless)
-                    {
-                        _steplessClassNames.Add(name);
-                    }
-
-                    var loaded = fetched.Key.Types.ToLookup(t => t.AssemblyId);
-
-                    // Every assembly asked for is recorded, including the ones that turned out to
-                    // have nothing registered, so unticking and reticking one does not ask again.
-                    foreach (var id in missing)
-                    {
-                        _typesByAssembly[id] = loaded[id].ToList();
-                    }
-
-                    // Judged as they land, against the snapshot, before they are written down.
-                    MarkNewTypes(fetched.Key.Types);
-                    SaveMemory();
-
-                    // And whatever was ticked while this was on its way. Ends in RenderTypes
-                    // either way: with nothing left to ask for, that is all this does.
-                    LoadCheckedTypes();
+                    // And whatever was ticked while this was on its way, then the survey. Ends in
+                    // RenderTypes either way: with nothing left to ask for, that is all this does.
+                    FetchNext();
                 }
             });
 
             // The panes are now describing a list with an assembly missing from it, and have to
             // say so before the answer rather than after.
             RenderScan();
+        }
+
+        /// <summary>
+        /// Sends the survey's next chunk down the lane, if it has one: silently, on a task of its
+        /// own, with no panel, no Cancel and no dialog, because nobody asked for it. Load, Refresh
+        /// and closing the tab call it off. Returns whether a chunk went out.
+        /// </summary>
+        private bool StartSurvey()
+        {
+            var chunk = SurveyTargets().Take(SurveyChunk).ToList();
+            if (chunk.Count == 0)
+            {
+                return false;
+            }
+
+            var generation = _fetchGeneration;
+            if (_surveyCancel == null)
+            {
+                _surveyCancel = new System.Threading.CancellationTokenSource();
+            }
+
+            var token = _surveyCancel.Token;
+            foreach (var id in chunk)
+            {
+                _surveyInFlight.Add(id);
+            }
+
+            var knownEntities = new HashSet<string>(_columnsByEntity.Keys, StringComparer.OrdinalIgnoreCase);
+            var service = Service;
+
+            Task.Run(() => FetchTypes(service, chunk, knownEntities, () => token.IsCancellationRequested))
+                .ContinueWith(t =>
+                {
+                    if (IsDisposed || !IsHandleCreated)
+                    {
+                        return;
+                    }
+
+                    try
+                    {
+                        BeginInvoke((Action)(() => SurveyLanded(generation, token, chunk, t)));
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // The handle went away between the check and the call: nobody to tell.
+                    }
+                });
+
+            return true;
+        }
+
+        /// <summary>
+        /// A survey chunk's answer, back on the UI thread. Checked in the order the stale-result
+        /// guard needs: the control first, then the question it answers, and only then the sets
+        /// it was counted in - which belong to whatever question is current now.
+        /// </summary>
+        private void SurveyLanded(int generation, System.Threading.CancellationToken token, List<Guid> chunk,
+            Task<KeyValuePair<TypeFetch, Dictionary<string, EntityColumnsInfo>>?> answer)
+        {
+            if (IsDisposed || !IsHandleCreated || token.IsCancellationRequested || generation != _fetchGeneration)
+            {
+                return;
+            }
+
+            foreach (var id in chunk)
+            {
+                _surveyInFlight.Remove(id);
+            }
+
+            if (answer.IsFaulted)
+            {
+                var message = answer.Exception.GetBaseException().Message;
+                foreach (var id in chunk)
+                {
+                    _surveyFailed[id] = message;
+                }
+            }
+            else if (answer.Result.HasValue)
+            {
+                Record(chunk, answer.Result.Value);
+            }
+
+            // A ticked row rode along in this chunk, so the class list has its classes to show.
+            // Otherwise nothing it lists has changed, and only the numbers beside it have.
+            var ticked = chunk.Any(_checkedAssemblies.Contains);
+            FetchNext(ticked);
+            if (!ticked)
+            {
+                StartScan();
+            }
+        }
+
+        /// <summary>
+        /// What one fetch costs, on a worker: the four round trips for the assemblies' classes,
+        /// steps and images, then the columns of any entity not seen yet. Null when stopped, which
+        /// is never mistaken for an assembly with nothing in it: a stopped fetch records nothing.
+        /// </summary>
+        private static KeyValuePair<TypeFetch, Dictionary<string, EntityColumnsInfo>>? FetchTypes(
+            IOrganizationService service, List<Guid> ids, HashSet<string> knownEntities, Func<bool> stopped)
+        {
+            var fetch = RegistrationQuery.GetPluginTypes(service, ids, stopped);
+            if (stopped())
+            {
+                return null;
+            }
+
+            var entities = fetch.Types
+                .SelectMany(t => t.Steps)
+                .Select(s => s.PrimaryEntityName)
+                .Where(e => !string.IsNullOrWhiteSpace(e)
+                            && !string.Equals(e, "none", StringComparison.OrdinalIgnoreCase)
+                            && !knownEntities.Contains(e))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            // The columns are garnish on the comment, never worth failing the load over.
+            // Nothing is recorded on a miss, so the next load simply asks again.
+            // Fetched even while the experimental switch is off - one light request buys the
+            // toggle working instantly on whatever is already loaded.
+            // It is also the last round trip of the four, so somebody who has given up
+            // by now should not pay for it.
+            var columns = new Dictionary<string, EntityColumnsInfo>();
+            if (!stopped())
+            {
+                try
+                {
+                    columns = RegistrationQuery.GetEntityColumns(service, entities);
+                }
+                catch
+                {
+                    columns = new Dictionary<string, EntityColumnsInfo>();
+                }
+            }
+
+            if (stopped())
+            {
+                return null;
+            }
+
+            return new KeyValuePair<TypeFetch, Dictionary<string, EntityColumnsInfo>>(fetch, columns);
+        }
+
+        /// <summary>Files a landed fetch, from either lane, under the assemblies it asked for.</summary>
+        private void Record(List<Guid> ids, KeyValuePair<TypeFetch, Dictionary<string, EntityColumnsInfo>> fetched)
+        {
+            foreach (var entry in fetched.Value)
+            {
+                _columnsByEntity[entry.Key] = entry.Value;
+            }
+
+            // Kept by name rather than by assembly: the folder is searched by class name
+            // too, and which assembly a .cs file was compiled into is not knowable here.
+            foreach (var name in fetched.Key.Stepless)
+            {
+                _steplessClassNames.Add(name);
+            }
+
+            var loaded = fetched.Key.Types.ToLookup(t => t.AssemblyId);
+
+            // Every assembly asked for is recorded, including the ones that turned out to
+            // have nothing registered, so unticking and reticking one does not ask again.
+            foreach (var id in ids)
+            {
+                _typesByAssembly[id] = loaded[id].ToList();
+                _surveyFailed.Remove(id);
+            }
+
+            // Judged as they land, against the snapshot, before they are written down.
+            MarkNewTypes(fetched.Key.Types);
+            SaveMemory();
         }
 
         /// <summary>
@@ -2242,8 +2494,8 @@ namespace PluginStepCodegen
             _lblWriteHint.Text =
                 _folderBusy ??
                 (_loadingAssemblies ? "Waiting on the assembly list." :
-                _typesInFlight.Count > 0 ? "Waiting on " + _typesInFlight.Count
-                                           + (_typesInFlight.Count == 1 ? " assembly" : " assemblies") + " still loading." :
+                TickedLoading > 0 ? "Waiting on " + TickedLoading
+                                    + (TickedLoading == 1 ? " assembly" : " assemblies") + " still loading." :
                 folder.Length == 0 ? "Pick a source folder first." :
                 !probed ? "Looking for that folder..." :
                 !_folderThere ? "No folder at that path." :
@@ -2293,15 +2545,26 @@ namespace PluginStepCodegen
             // a scroll would find. A new row behind a switch is counted once the switch is on.
             var fresh = _lvAssemblies.Items.Cast<ListViewItem>().Count(i => _newAssemblies.Contains(((AssemblyInfo)i.Tag).Id));
 
+            // The survey's failures, among the rows on screen. Nobody was shown a dialog for
+            // them, so this and the "?" in their cells are all that says so.
+            var notRead = _lvAssemblies.Items.Cast<ListViewItem>().Count(i => _surveyFailed.ContainsKey(((AssemblyInfo)i.Tag).Id));
+            var notReadNote = Counted(notRead, "assembly", "assemblies") + " could not be read. Tick one to try again.";
+
             if (chosen == 0)
             {
-                _statusNote = fresh == 0 ? null : Counted(fresh, "assembly is", "assemblies are")
-                                                  + " new since you last had this environment open.";
+                var idle = new List<string>();
+                if (fresh > 0)
+                    idle.Add(Counted(fresh, "assembly is", "assemblies are") + " new since you last had this environment open.");
+                if (notRead > 0)
+                    idle.Add(notReadNote);
+                _statusNote = idle.Count == 0 ? null : string.Join("\r\n", idle);
                 _lblStatus.Text =
                     _assemblies.Count == 0 ? "Load the assemblies to start." :
                     shown == 0 ? "Nothing matches." :
-                    fresh == 0 ? "Tick the assemblies to document." :
-                    "Tick the assemblies to document · " + fresh + " new since last time";
+                    "Tick the assemblies to document"
+                    + (fresh == 0 ? string.Empty : " · " + fresh + " new since last time")
+                    + (notRead == 0 ? string.Empty : " · " + notRead + " not read")
+                    + (fresh == 0 && notRead == 0 ? "." : string.Empty);
                 return;
             }
 
@@ -2328,23 +2591,27 @@ namespace PluginStepCodegen
                 _lvTypes.CheckedItems.Count + " of " + Counted(_lvTypes.Items.Count, "class", "classes")
                 + " ticked to document."
             };
-            if (_typesInFlight.Count > 0)
-                notes.Add(Counted(_typesInFlight.Count, "assembly is", "assemblies are") + " still loading, so the class count is not final.");
+            var loading = TickedLoading;
+            if (loading > 0)
+                notes.Add(Counted(loading, "assembly is", "assemblies are") + " still loading, so the class count is not final.");
             if (fresh > 0)
                 notes.Add(Counted(fresh, "assembly is", "assemblies are") + " new since you last had this environment open.");
             if (empty > 0)
                 notes.Add(Counted(empty, "ticked assembly has", "ticked assemblies have") + " no steps registered, so nothing to document.");
             if (profiled > 0)
                 notes.Add(Counted(profiled, "step is", "steps are") + " being profiled in the Plugin Registration Tool.");
+            if (notRead > 0)
+                notes.Add(notReadNote);
             _statusNote = string.Join("\r\n", notes);
 
             _lblStatus.Text = chosen + " assemblies · "
                 + _lvTypes.CheckedItems.Count + " of " + _lvTypes.Items.Count + " classes"
-                + (_typesInFlight.Count == 0 ? string.Empty : " · " + _typesInFlight.Count + " still loading")
+                + (loading == 0 ? string.Empty : " · " + loading + " still loading")
                 + (hidden == 0 ? string.Empty : " · " + hidden + " out of view")
                 + (fresh == 0 ? string.Empty : " · " + fresh + " new")
                 + (empty == 0 ? string.Empty : " · " + empty + " with no steps")
-                + (profiled == 0 ? string.Empty : " · " + profiled + (profiled == 1 ? " step" : " steps") + " being profiled");
+                + (profiled == 0 ? string.Empty : " · " + profiled + (profiled == 1 ? " step" : " steps") + " being profiled")
+                + (notRead == 0 ? string.Empty : " · " + notRead + " not read");
         }
 
         /// <summary>"1 assembly is", "3 assemblies are": a count with the words that agree with it.</summary>
@@ -2572,14 +2839,15 @@ namespace PluginStepCodegen
                 return;
             }
 
-            var listed = _lvTypes.Items.Cast<ListViewItem>()
-                .Select(i => (PluginTypeInfo)i.Tag)
-                .ToList();
+            // Every class fetched, ticked or surveyed, not just what is listed: the assembly rows
+            // nobody ticked have Source numbers too. A class's verdict depends on its own name and
+            // namespace alone, so matching more of them changes no listed class's verdict; the
+            // class list, the ledger and the scan line still count only what is listed.
+            var fetched = _typesByAssembly.Values.SelectMany(t => t).ToList();
 
             // "Not registered" is judged against everything fetched, not just what is ticked,
             // so unticking an assembly does not turn its classes into findings.
-            var registeredNames = new HashSet<string>(
-                _typesByAssembly.Values.SelectMany(t => t).Select(t => t.ClassName));
+            var registeredNames = new HashSet<string>(fetched.Select(t => t.ClassName));
 
             // Snapshotted for the same reason: the worker must not read a set the UI thread owns.
             var stepless = new HashSet<string>(_steplessClassNames, StringComparer.Ordinal);
@@ -2607,7 +2875,7 @@ namespace PluginStepCodegen
                 var look = new FolderLook { Folder = folder, There = Directory.Exists(folder) };
                 if (look.There && match)
                 {
-                    look.Scan = SourceScanner.Scan(folder, listed, registeredNames, stepless);
+                    look.Scan = SourceScanner.Scan(folder, fetched, registeredNames, stepless);
                 }
 
                 return look;
@@ -2731,7 +2999,30 @@ namespace PluginStepCodegen
         {
             var scan = _scan;
 
+            // Worked out for every class the scan matched, listed or not, so an assembly nobody
+            // ticked can say how many of its files are stale. Once per render, and read from here
+            // by every pane that describes a class.
             _staleTypes.Clear();
+            _writeStates.Clear();
+            if (scan != null)
+            {
+                foreach (var type in _typesByAssembly.Values.SelectMany(t => t))
+                {
+                    ClassMatch found;
+                    if (!scan.Matches.TryGetValue(type.Id, out found) || found.Kind != MatchKind.Found)
+                    {
+                        continue;
+                    }
+
+                    var state = StateOf(type, found.Code);
+                    _writeStates[type.Id] = state;
+                    if (state == CodeFileWriter.WriteState.Stale || state == CodeFileWriter.WriteState.OtherMode)
+                    {
+                        _staleTypes.Add(type.Id);
+                    }
+                }
+            }
+
             _lvTypes.BeginUpdate();
             foreach (ListViewItem item in _lvTypes.Items)
             {
@@ -2744,10 +3035,6 @@ namespace PluginStepCodegen
                 if (scan != null && scan.Matches.TryGetValue(type.Id, out match))
                 {
                     Describe(type, match, out glyph, out words, out detail, out file, out color, out stale);
-                    if (stale)
-                    {
-                        _staleTypes.Add(type.Id);
-                    }
                 }
 
                 var cell = item.SubItems[2];
@@ -2799,7 +3086,12 @@ namespace PluginStepCodegen
                     return;
 
                 default:
-                    var state = StateOf(type, match.Code);
+                    CodeFileWriter.WriteState state;
+                    if (!_writeStates.TryGetValue(type.Id, out state))
+                    {
+                        state = StateOf(type, match.Code);
+                    }
+
                     file = Relative(_scan.Folder, match.File);
                     stale = state == CodeFileWriter.WriteState.Stale || state == CodeFileWriter.WriteState.OtherMode;
                     if (state == CodeFileWriter.WriteState.OtherMode)
@@ -2844,7 +3136,7 @@ namespace PluginStepCodegen
                 var assembly = (AssemblyInfo)item.Tag;
                 var cell = item.SubItems[1];
 
-                if (_typesInFlight.Contains(assembly.Id))
+                if (_typesInFlight.Contains(assembly.Id) || _surveyInFlight.Contains(assembly.Id))
                 {
                     cell.Text = "…";
                     cell.ForeColor = SystemColors.GrayText;
@@ -2852,11 +3144,24 @@ namespace PluginStepCodegen
                     continue;
                 }
 
+                string failure;
+                if (_surveyFailed.TryGetValue(assembly.Id, out failure))
+                {
+                    cell.Text = "?";
+                    cell.ForeColor = SystemColors.GrayText;
+                    cell.Tag = "Could not read its classes: " + failure.TrimEnd('.') + ". "
+                               + (_checkedAssemblies.Contains(assembly.Id) ? "Untick and tick it again to try again." : "Tick it to try again.");
+                    continue;
+                }
+
                 List<PluginTypeInfo> types;
                 if (!_typesByAssembly.TryGetValue(assembly.Id, out types))
                 {
                     cell.Text = string.Empty;
-                    cell.Tag = "Tick it to read what is registered in it.";
+                    cell.Tag = _calledOff.Contains(assembly.Id)
+                        ? "Not read: the fetch was cancelled. Untick and tick it again to ask once more."
+                        : Service == null || !_loaded ? "Tick it to read what is registered in it."
+                        : "Not read yet. Tick it to read it now.";
                     continue;
                 }
 
@@ -2985,7 +3290,7 @@ namespace PluginStepCodegen
                 // An empty group draws nothing at all, so the heading below is never the thing
                 // that says why; the scan's status line is, and says "still loading" for exactly
                 // as long as the rows are held back.
-                var waiting = Outstanding;
+                var waiting = SurveyPending;
 
                 var groupMatched = new ListViewGroup("Matched (" + current.Count + ")");
                 var groupStale = new ListViewGroup("Stale (" + stale.Count + ")");
@@ -3086,8 +3391,8 @@ namespace PluginStepCodegen
                     state.Tag = local.Stepless
                         ? "Registered as a plugin type, with no step registered against it. "
                           + "There is nothing to document until there is a step."
-                        : "Implements IPlugin, directly or through a base, "
-                          + "but nothing among the fetched assemblies registers it.";
+                        : "Implements IPlugin, directly or through a base, but no assembly on the list "
+                          + "registers it. An assembly the switches or the filter hide is not read.";
                     item.SubItems[0].Tag = FileTip(null, local.ClassName, item.Text, (string)state.Tag);
                     _lvSource.Items.Add(item);
                 }
@@ -3176,7 +3481,7 @@ namespace PluginStepCodegen
             if (missing > 0) parts.Add(missing + " not found");
             if (ambiguous > 0) parts.Add(ambiguous + " ambiguous");
             // Counted against every registration there is, so not counted at all until there is.
-            if (Outstanding)
+            if (SurveyPending)
             {
                 parts.Add("still loading");
             }

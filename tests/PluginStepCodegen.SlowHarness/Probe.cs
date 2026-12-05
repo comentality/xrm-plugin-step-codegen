@@ -107,6 +107,32 @@ namespace PluginStepCodegen.SlowHarness
 
         public void TypeFolder(string path) { Folder.Text = path; }
 
+        public TextBox Filter { get { return Field<TextBox>("_txtFilter"); } }
+
+        /// <summary>
+        /// Types into the assembly filter. A filter that matches nothing, set before Load, keeps
+        /// every row out of the background survey; retyping it to one name in the same beat as
+        /// ticking that row is how a scenario sends a tick down the ticked lane on its own.
+        /// </summary>
+        public void TypeFilter(string text) { Filter.Text = text; }
+
+        /// <summary>The assembly row's Source cell, as drawn, or null without a row.</summary>
+        public string SourceCell(string assemblyName)
+        {
+            var row = Row(assemblyName);
+            return row == null ? null : row.SubItems[1].Text;
+        }
+
+        /// <summary>What the assembly row's Source cell says when hovered, or null.</summary>
+        public string SourceTip(string assemblyName)
+        {
+            var row = Row(assemblyName);
+            if (row == null) return null;
+            var tag = row.SubItems[1].Tag;
+            var compose = tag as Func<bool, string>;
+            return compose != null ? compose(false) : tag as string;
+        }
+
         /// <summary>Ticks the named assembly's row, exactly as a click on its checkbox would.</summary>
         public void Tick(string assemblyName, bool ticked = true)
         {

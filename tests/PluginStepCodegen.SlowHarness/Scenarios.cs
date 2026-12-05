@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -38,6 +38,24 @@ namespace PluginStepCodegen.SlowHarness
             };
         }
 
+        /// <summary>
+        /// A filter that matches no assembly. Typed before Load, it keeps every row out of the
+        /// background survey, so the scenarios about the ticked lane - the panel, Cancel, the
+        /// dialog - can reach it: <see cref="TickAlone"/> brings one row back and ticks it.
+        /// </summary>
+        private const string NoRows = "~ no assembly is called this ~";
+
+        /// <summary>
+        /// Filters the list down to one assembly and ticks it, in one beat. The filter lets the
+        /// row into the survey and the tick asks for it, and both wait for the same pause, so the
+        /// tick is the first thing asked for and the row goes down the ticked lane on its own.
+        /// </summary>
+        private static void TickAlone(Run r, string assemblyName)
+        {
+            r.Probe.TypeFilter(assemblyName);
+            r.Probe.Tick(assemblyName);
+        }
+
         public static List<Scenario> All()
         {
             return new List<Scenario>
@@ -53,7 +71,247 @@ namespace PluginStepCodegen.SlowHarness
                 LoadFails(),
                 WriteFails(),
                 Memory(),
+                SurveyYieldsToTick(),
+                SurveyFailsQuietly(),
+                SurveyClose(),
+                SurveyRefresh(),
+                SurveyFindingsWait(),
             };
+        }
+
+        /// <summary>
+        /// Ten unmanaged assemblies with nothing registered, named to sort ahead of the sample's
+        /// own. The survey reads ten rows at a time in list order, so these are its whole first
+        /// chunk and the sample's assemblies wait for the second.
+        /// </summary>
+        private static void AddFillers(SlowService service)
+        {
+            for (var i = 1; i <= 10; i++)
+            {
+                var filler = Sample.NewAssembly("Adventure.Works.Filler" + i.ToString("00") + ".Plugins", "5e6f708192a3b4c5", 2);
+                service.Assemblies.Add(filler);
+                service.Types[filler.Id] = new List<PluginTypeInfo>();
+            }
+        }
+
+        /// <summary>The plugin type queries that named this assembly, in the order they went out.</summary>
+        private static List<Call> AskedFor(Run r, string assemblyName)
+        {
+            var id = r.Probe.IdOf(assemblyName);
+            return r.Service.Log("plugintype").Where(c => c.Ids.Contains(id)).ToList();
+        }
+
+        /// <summary>
+        /// A tick made while the background survey is out. The survey holds the one lane for at
+        /// most one chunk; the ticked assembly goes next, ahead of the survey's next chunk, and
+        /// Write is live the moment its classes land, whatever the survey is still doing.
+        /// </summary>
+        private static Scenario SurveyYieldsToTick()
+        {
+            return new Scenario
+            {
+                Name = "survey-yields-to-tick",
+                Why = "a tick made during a slow survey chunk goes next, and Write does not wait for the survey",
+                Wire = s =>
+                {
+                    AddFillers(s);
+                    s.Latency = Slow("plugintype", 2000);
+                }
+            }
+                .At(0, "point at the folder", r => r.Probe.TypeFolder(r.Folder))
+                .At(100, "press Load", r => r.Probe.PressLoad())
+                .At(800, "tick Contoso.Crm.Sales.Plugins during the first chunk", r => r.Probe.Tick(Contoso))
+                .At(4900, "Contoso's classes are in, the survey is not", r =>
+                {
+                    r.Check(r.Probe.ClassRow("AccountPreValidationPlugin") != null,
+                        "the ticked assembly's classes should have landed");
+                    r.Check(r.Probe.Write.Enabled,
+                        "Write should be live once the ticked assembly has landed, and the hint says \""
+                        + r.Probe.WriteHint + "\"");
+                    r.Check(r.Probe.SourceCell(Integration) == "…",
+                        "the survey's second chunk should be out for " + Integration + ", and its cell reads \""
+                        + r.Probe.SourceCell(Integration) + "\"");
+                })
+                .At(8500, "the survey finished behind it", r =>
+                {
+                    var contoso = AskedFor(r, Contoso);
+                    var integration = AskedFor(r, Integration);
+                    r.Check(contoso.Count == 1, Contoso + " should have been asked for once, and was asked for "
+                                                + contoso.Count + " times");
+                    r.Check(integration.Count == 1, Integration + " should have been asked for once, by the survey, and was asked for "
+                                                    + integration.Count + " times");
+                    r.Check(contoso.Count == 1 && integration.Count == 1 && contoso[0].Started < integration[0].Started,
+                        "the tick should have gone ahead of the survey's second chunk");
+                    r.Check(!r.Service.Overlapped(), "the tool should have one question out at a time");
+                    var cell = r.Probe.SourceCell(Integration) ?? string.Empty;
+                    r.Check(cell.Contains("/"),
+                        "an assembly nobody ticked should still have its Source numbers, and reads \"" + cell + "\"");
+                });
+        }
+
+        /// <summary>
+        /// The survey's chunk fails. Nobody asked for it, so nobody is shown a dialog: the cells
+        /// say they could not be read, and a tick is how to ask again - out loud this time.
+        /// </summary>
+        private static Scenario SurveyFailsQuietly()
+        {
+            return new Scenario
+            {
+                Name = "survey-fails-quietly",
+                Why = "a survey chunk that fails raises no dialog; a tick retries it out loud",
+                Wire = s =>
+                {
+                    s.Latency = Slow("plugintype", 600);
+                    s.Fails = call => call.Entity == "plugintype" && call.Nth <= 2
+                        ? new TimeoutException("The request channel timed out while waiting for a reply.")
+                        : null;
+                }
+            }
+                .At(0, "point at the folder", r => r.Probe.TypeFolder(r.Folder))
+                .At(100, "press Load", r => r.Probe.PressLoad())
+                .At(1600, "the survey failed in silence", r =>
+                {
+                    r.Check(r.Dialogs.Count == 0, "a survey nobody asked for should raise no dialog, and there were: "
+                                                  + string.Join(" | ", r.Dialogs));
+                    r.Check(r.Probe.SourceCell(Contoso) == "?",
+                        "a row the survey could not read should say so, and reads \"" + r.Probe.SourceCell(Contoso) + "\"");
+                    var tip = r.Probe.SourceTip(Contoso) ?? string.Empty;
+                    r.Check(tip.Contains("Tick it to try again"), "and its tip should say how to ask again: \"" + tip + "\"");
+                    r.Check(r.Probe.Status.Contains("not read"),
+                        "the status line should count what was not read, and reads \"" + r.Probe.Status + "\"");
+                })
+                .At(1800, "tick Contoso.Crm.Sales.Plugins", r => r.Probe.Tick(Contoso))
+                .At(3600, "the retry failed too, out loud", r =>
+                    r.Check(r.Dialogs.Count == 1, "the ticked retry's failure should be one dialog, and there were "
+                                                  + r.Dialogs.Count + ": " + string.Join(" | ", r.Dialogs)))
+                .At(3800, "untick", r => r.Probe.Tick(Contoso, false))
+                .At(4100, "and tick again", r => r.Probe.Tick(Contoso))
+                .At(6500, "the third ask lands, and the survey never looped", r =>
+                {
+                    r.Check(r.Probe.Fetched.ContainsKey(r.Probe.IdOf(Contoso)), "the third ask should land");
+                    var cell = r.Probe.SourceCell(Contoso) ?? string.Empty;
+                    r.Check(cell.Contains("/"), "and the cell should have its numbers, and reads \"" + cell + "\"");
+                    r.Check(r.Service.Log("plugintype").Count == 3,
+                        "one survey chunk and two ticks, and " + r.Service.Log("plugintype").Count
+                        + " plugin type queries went out: a failed row must not be retried in a loop");
+                    r.Check(r.Probe.SourceCell(Integration) == "?",
+                        Integration + " was not ticked and should still read \"?\", and reads \""
+                        + r.Probe.SourceCell(Integration) + "\"");
+                    r.Check(r.Dialogs.Count == 1, "still one dialog, and there were " + r.Dialogs.Count);
+                });
+        }
+
+        /// <summary>
+        /// The tab is closed while a survey chunk is out. The chunk lands on a control that is
+        /// gone, through a continuation rather than WorkAsync, so it needs its own guard.
+        /// </summary>
+        private static Scenario SurveyClose()
+        {
+            return new Scenario
+            {
+                Name = "survey-close",
+                Why = "closing the tab mid-survey must not throw",
+                Wire = s => s.Latency = Slow("plugintype", 2500)
+            }
+                .At(0, "point at the folder", r => r.Probe.TypeFolder(r.Folder))
+                .At(100, "press Load", r => r.Probe.PressLoad())
+                .At(1000, "close the tab with the survey out", r =>
+                {
+                    r.Check(r.Service.Log("plugintype").Count == 1,
+                        "the survey should have gone out on its own after Load, and "
+                        + r.Service.Log("plugintype").Count + " plugin type queries had");
+                    r.Form.Controls.Remove(r.Control);
+                    r.Control.Dispose();
+                })
+                .At(4500, "let the chunk land on nobody", r =>
+                {
+                    r.Check(r.Dialogs.Count == 0, "nothing should have been shown: " + string.Join(" | ", r.Dialogs));
+                    r.Check(r.Service.Log("sdkmessageprocessingstep").Count == 0,
+                        "the round trips after the first should have been called off with the tab");
+                });
+        }
+
+        /// <summary>
+        /// Refresh is pressed while a survey chunk is out. The chunk belongs to the old question:
+        /// it must be dropped on arrival, and the rest of its round trips called off.
+        /// </summary>
+        private static Scenario SurveyRefresh()
+        {
+            return new Scenario
+            {
+                Name = "survey-refresh",
+                Why = "a survey chunk overtaken by Refresh is dropped, and the newer answer kept",
+                Wire = s =>
+                {
+                    s.Latency = call =>
+                        call.Entity == "pluginassembly" ? 150 :
+                        call.Entity == "plugintype" ? (call.Nth == 1 ? 3500 : 300) : 20;
+                }
+            }
+                .At(0, "point at the folder", r => r.Probe.TypeFolder(r.Folder))
+                .At(200, "press Load", r => r.Probe.PressLoad())
+                .At(1500, "register a class from the IDE", r =>
+                {
+                    var id = r.Probe.IdOf(Contoso);
+                    var assembly = r.Service.Assemblies.First(a => a.Id == id);
+                    r.Service.Types[id].Add(Sample.NewType(assembly,
+                        "Contoso.Crm.Sales.Plugins.Accounts.Onboarding.LateArrivalPlugin",
+                        Sample.NewStep("Create", "account", 40, 0)));
+                })
+                .At(1700, "press Refresh", r => r.Probe.PressRefresh())
+                .At(6500, "read what was kept", r =>
+                {
+                    List<PluginTypeInfo> fetched;
+                    r.Check(r.Probe.Fetched.TryGetValue(r.Probe.IdOf(Contoso), out fetched)
+                            && fetched.Any(t => t.ClassName == "LateArrivalPlugin"),
+                        "the refresh's own survey should be the answer kept");
+                    r.Check(r.Service.Log("sdkmessageprocessingstep").Count == 1,
+                        "the overtaken chunk's later round trips should have been called off, and "
+                        + r.Service.Log("sdkmessageprocessingstep").Count + " step queries went out");
+                });
+        }
+
+        /// <summary>
+        /// "In folder, not registered" is a claim about every registration there is. While the
+        /// survey still has a chunk out, the group says it is still loading rather than naming
+        /// classes the next chunk may well register.
+        /// </summary>
+        private static Scenario SurveyFindingsWait()
+        {
+            return new Scenario
+            {
+                Name = "survey-findings-wait",
+                Why = "\"In folder, not registered\" says still loading until the last chunk lands",
+                Wire = s =>
+                {
+                    AddFillers(s);
+                    s.Latency = Slow("plugintype", 2500);
+                }
+            }
+                .At(0, "point at the folder", r => r.Probe.TypeFolder(r.Folder))
+                .At(100, "press Load", r => r.Probe.PressLoad())
+                .At(4000, "the first chunk is in, the second is out", r =>
+                {
+                    var header = r.Probe.SourceGroupHeader("In folder, not registered") ?? "(no group)";
+                    r.Check(header.Contains("still loading"),
+                        "the group should wait for the last chunk, and reads \"" + header + "\"");
+                    r.Check(!r.Probe.SourceRows("In folder, not registered")
+                            .Any(row => row.IndexOf("ErpOrderSyncPlugin", StringComparison.OrdinalIgnoreCase) >= 0),
+                        "ErpOrderSyncPlugin's assembly is still being read and it cannot be called unregistered");
+                    r.Check(r.Probe.ScanStatus.Contains("still loading"),
+                        "the scan line should say so too, and reads \"" + r.Probe.ScanStatus + "\"");
+                })
+                .At(7500, "the last chunk is in", r =>
+                {
+                    var header = r.Probe.SourceGroupHeader("In folder, not registered") ?? "(no group)";
+                    r.Check(!header.Contains("still loading"),
+                        "the group should be settled now, and reads \"" + header + "\"");
+                    var rows = r.Probe.SourceRows("In folder, not registered");
+                    r.Check(rows.Any(row => row.IndexOf("LeadScoringPlugin", StringComparison.OrdinalIgnoreCase) >= 0),
+                        "LeadScoringPlugin really is unregistered and should be listed: " + string.Join(", ", rows));
+                    r.Check(!rows.Any(row => row.IndexOf("ErpOrderSyncPlugin", StringComparison.OrdinalIgnoreCase) >= 0),
+                        "ErpOrderSyncPlugin is registered by an assembly nobody ticked, and the survey read it");
+                });
         }
 
         /// <summary>
@@ -255,9 +513,13 @@ namespace PluginStepCodegen.SlowHarness
                         call.Entity == "plugintype" ? (call.Nth == 1 ? 3500 : 300) : 20;
                 }
             }
-                .At(0, "point at the folder", r => r.Probe.TypeFolder(r.Folder))
+                .At(0, "point at the folder, filtered to nothing", r =>
+                {
+                    r.Probe.TypeFolder(r.Folder);
+                    r.Probe.TypeFilter(NoRows);
+                })
                 .At(200, "press Load", r => r.Probe.PressLoad())
-                .At(900, "tick Contoso.Crm.Sales.Plugins", r => r.Probe.Tick(Contoso))
+                .At(900, "tick Contoso.Crm.Sales.Plugins on its own", r => TickAlone(r, Contoso))
                 .At(1500, "register a class from the IDE", r =>
                 {
                     var id = r.Probe.IdOf(Contoso);
@@ -295,13 +557,19 @@ namespace PluginStepCodegen.SlowHarness
                 Why = "an assembly already on its way must not be asked for again",
                 Wire = s => s.Latency = Slow("plugintype", 2500)
             }
-                .At(0, "point at the folder", r => r.Probe.TypeFolder(r.Folder))
+                .At(0, "point at the folder, filtered to nothing", r =>
+                {
+                    r.Probe.TypeFolder(r.Folder);
+                    r.Probe.TypeFilter(NoRows);
+                })
                 .At(200, "press Load", r => r.Probe.PressLoad())
-                .At(800, "tick Contoso.Crm.Sales.Plugins", r => r.Probe.Tick(Contoso))
-                .At(1400, "tick Contoso.Crm.Integration.ErpConnector.Plugins", r => r.Probe.Tick(Integration))
-                .At(2000, "tick Fabrikam.Dynamics.Shared.Common.Plugins", r => r.Probe.Tick(Fabrikam))
+                .At(800, "tick Contoso.Crm.Sales.Plugins", r => TickAlone(r, Contoso))
+                .At(1400, "tick Contoso.Crm.Integration.ErpConnector.Plugins", r => TickAlone(r, Integration))
+                .At(2000, "tick Fabrikam.Dynamics.Shared.Common.Plugins", r => TickAlone(r, Fabrikam))
                 .At(10000, "count the round trips", r =>
                 {
+                    // The rows are looked up by name below, and the filter shows one at a time.
+                    r.Probe.TypeFilter(string.Empty);
                     var asked = r.Service.Log("plugintype").SelectMany(c => c.Ids).ToList();
                     r.Check(asked.Count == asked.Distinct().Count(),
                         "no assembly should be asked for twice, and "
@@ -331,12 +599,16 @@ namespace PluginStepCodegen.SlowHarness
                 Why = "Write must be dead while anything is outstanding, including its own write",
                 Wire = s => s.Latency = Slow("plugintype", 2500)
             }
-                .At(0, "point at the folder", r => r.Probe.TypeFolder(r.Folder))
+                .At(0, "point at the folder, filtered to nothing", r =>
+                {
+                    r.Probe.TypeFolder(r.Folder);
+                    r.Probe.TypeFilter(NoRows);
+                })
                 .At(200, "press Load", r => r.Probe.PressLoad())
-                .At(800, "tick Contoso.Crm.Sales.Plugins", r => r.Probe.Tick(Contoso))
+                .At(800, "tick Contoso.Crm.Sales.Plugins", r => TickAlone(r, Contoso))
                 .At(4500, "everything has landed", r =>
                     r.Check(r.Probe.Write.Enabled, "Write should be live once the list is complete"))
-                .At(4700, "tick a second assembly", r => r.Probe.Tick(Integration))
+                .At(4700, "tick a second assembly", r => TickAlone(r, Integration))
                 .At(5200, "while it is loading", r =>
                 {
                     r.Check(!r.Probe.Write.Enabled,
@@ -386,14 +658,18 @@ namespace PluginStepCodegen.SlowHarness
                 Why = "the panes must not state as fact what has not arrived",
                 Wire = s => s.Latency = Slow("plugintype", 2500)
             }
-                .At(0, "point at the folder", r => r.Probe.TypeFolder(r.Folder))
+                .At(0, "point at the folder, filtered to nothing", r =>
+                {
+                    r.Probe.TypeFolder(r.Folder);
+                    r.Probe.TypeFilter(NoRows);
+                })
                 .At(200, "press Load", r => r.Probe.PressLoad())
-                .At(800, "tick Contoso.Crm.Sales.Plugins", r => r.Probe.Tick(Contoso))
+                .At(800, "tick Contoso.Crm.Sales.Plugins", r => TickAlone(r, Contoso))
                 .At(4200, "settled, and ErpOrderSyncPlugin really is unregistered", r =>
                     r.Check(r.Probe.SourceRows("In folder, not registered")
                             .Any(row => row.IndexOf("ErpOrderSyncPlugin", StringComparison.OrdinalIgnoreCase) >= 0),
-                        "with only Contoso.Crm.Sales.Plugins fetched, ErpOrderSyncPlugin is a genuine finding"))
-                .At(4400, "tick the assembly that registers it", r => r.Probe.Tick(Integration))
+                        "with only Contoso.Crm.Sales.Plugins on the list, ErpOrderSyncPlugin is a genuine finding"))
+                .At(4400, "tick the assembly that registers it", r => TickAlone(r, Integration))
                 .At(5000, "while its answer is still out", r =>
                 {
                     r.Check(r.Probe.Status.IndexOf("loading", StringComparison.OrdinalIgnoreCase) >= 0,
@@ -460,9 +736,13 @@ namespace PluginStepCodegen.SlowHarness
                 Why = "a fetch must be abandonable, and must leave nothing stuck behind",
                 Wire = s => s.Latency = Slow("plugintype", 3000, 800)
             }
-                .At(0, "point at the folder", r => r.Probe.TypeFolder(r.Folder))
+                .At(0, "point at the folder, filtered to nothing", r =>
+                {
+                    r.Probe.TypeFolder(r.Folder);
+                    r.Probe.TypeFilter(NoRows);
+                })
                 .At(200, "press Load", r => r.Probe.PressLoad())
-                .At(800, "tick Contoso.Crm.Sales.Plugins", r => r.Probe.Tick(Contoso))
+                .At(800, "tick Contoso.Crm.Sales.Plugins", r => TickAlone(r, Contoso))
                 .At(1600, "give up", r => r.Probe.PressCancel())
                 .At(5500, "nothing more went out", r =>
                 {
@@ -508,9 +788,13 @@ namespace PluginStepCodegen.SlowHarness
                         : null;
                 }
             }
-                .At(0, "point at the folder", r => r.Probe.TypeFolder(r.Folder))
+                .At(0, "point at the folder, filtered to nothing", r =>
+                {
+                    r.Probe.TypeFolder(r.Folder);
+                    r.Probe.TypeFilter(NoRows);
+                })
                 .At(200, "press Load", r => r.Probe.PressLoad())
-                .At(800, "tick Contoso.Crm.Sales.Plugins", r => r.Probe.Tick(Contoso))
+                .At(800, "tick Contoso.Crm.Sales.Plugins", r => TickAlone(r, Contoso))
                 .At(4000, "read what is left", r =>
                 {
                     r.Check(!r.Probe.Fetched.ContainsKey(r.Probe.IdOf(Contoso)),
