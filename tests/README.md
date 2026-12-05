@@ -529,8 +529,10 @@ Things worth doing to the list once it is loaded:
   managed rows follow: `Contoso.Crm.CustomerService.Plugins` with its numbers,
   `Contoso.Crm.CustomerService.Orphan.Plugins` all `not found`, and
   `Contoso.Crm.CustomerService.Empty.Plugins` reading `—`.
-- Register a new assembly, reopen the tool and press **Load Assemblies** without hovering,
-  selecting or ticking the new row. It is marked new; scroll it out of sight and a
+- Register a new assembly - or close the tool's tab and run `.\forget.ps1 -Assembly <name>`,
+  which makes a fixture assembly read as never shown, `-Class <name>` likewise for a class -
+  then reopen the tool and press **Load Assemblies** without hovering, selecting or ticking
+  the new row. It is marked new; scroll it out of sight and a
   `↓ 1 new` tag sits at the bottom of the list. Reopen again: still new. Now hover it until
   its tooltip shows, and reopen once more: it is not.
 
