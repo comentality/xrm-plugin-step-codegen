@@ -540,7 +540,7 @@ Things worth doing to the list once it is loaded:
 showing, a click on it bringing the row into view without selecting or focusing anything,
 the tag gone, three and then two new rows below the fold each shown by one click and the two
 landing mid-list, the status line leading with `1 new` drawn green (judged on the shot's
-pixels, ClearType fringes aside), and `Managed (1 · 1 new)`. A smear
+pixels, ClearType fringes aside), and `Managed (1)` with no new count on it. A smear
 cannot be photographed there - the shot is `PrintWindow`, which has the window paint itself
 afresh - so it checks the cause instead: straight after a wheel notch with the tag up, the
 whole list is waiting to be repainted. That check goes red with the tag's invalidation

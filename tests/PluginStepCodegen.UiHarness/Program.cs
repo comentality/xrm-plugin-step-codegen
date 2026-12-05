@@ -290,7 +290,7 @@ namespace PluginStepCodegen.UiHarness
                     cut.Save(outPath + ".status.png");
             }
             File.Delete(statusShot);
-            check(managed == "Managed (1 · 1 new)", "the Managed switch counts the new row it hides: \"" + managed + "\"");
+            check(managed == "Managed (1)", "the Managed switch counts its rows and nothing else, new or not: \"" + managed + "\"");
             check(list.TagCount(true) == 1 && list.TagCount(false) == 0,
                 "one new row below the fold, none above: " + list.TagCount(true) + " below, " + list.TagCount(false) + " above");
 

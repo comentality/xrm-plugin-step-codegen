@@ -2038,13 +2038,12 @@ namespace PluginStepCodegen
         /// </summary>
         private void RenderAssemblies()
         {
-            // A switch that is off is the only place a new row behind it can be counted: the
-            // status line counts the rows on screen, and the edge tag the rows in the list.
-            var microsoft = _assemblies.Where(a => a.IsMicrosoft).ToList();
-            _chkShowMicrosoft.Text = SwitchText("Microsoft's", microsoft, _chkShowMicrosoft.Checked);
+            // Only the count: a new row behind a switch is counted once the switch is on.
+            var microsoft = _assemblies.Count(a => a.IsMicrosoft);
+            _chkShowMicrosoft.Text = SwitchText("Microsoft's", microsoft);
 
-            var managed = _assemblies.Where(a => a.IsManaged && !a.IsMicrosoft).ToList();
-            _chkShowManaged.Text = SwitchText("Managed", managed, _chkShowManaged.Checked);
+            var managed = _assemblies.Count(a => a.IsManaged && !a.IsMicrosoft);
+            _chkShowManaged.Text = SwitchText("Managed", managed);
 
             var filter = _txtFilter.Text.Trim();
             var visible = _assemblies
@@ -2083,16 +2082,15 @@ namespace PluginStepCodegen
             UpdateStatus();
         }
 
-        /// <summary>"Managed (3)", or "Managed (3 · 1 new)" while the switch hides a new row.</summary>
-        private string SwitchText(string name, List<AssemblyInfo> rows, bool on)
+        /// <summary>"Managed (3)", or just "Managed" when there are none.</summary>
+        private static string SwitchText(string name, int rows)
         {
-            if (rows.Count == 0)
+            if (rows == 0)
             {
                 return name;
             }
 
-            var fresh = on ? 0 : rows.Count(a => _newAssemblies.Contains(a.Id));
-            return name + " (" + rows.Count + (fresh == 0 ? string.Empty : " · " + fresh + " new") + ")";
+            return name + " (" + rows + ")";
         }
 
         private void LvAssemblies_ItemChecked(object sender, ItemCheckedEventArgs e)

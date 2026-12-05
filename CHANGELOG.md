@@ -22,12 +22,11 @@
   It used to count as seen the moment it was marked, so a new row you missed was old by the
   next time you opened the environment. An assembly nobody ticked now also says in its tooltip
   how many of its classes are new.
-- **The status line now leads with the count of new assemblies, in green, and a switch hiding one says so.**
+- **The status line now leads with the count of new assemblies, in green, where cutting it short never reaches.**
   The count was the last thing on a line that gets cut short, so it was the part that went.
-  It now comes first, as in `1 new · 3 assemblies · 12 of 12 classes`, and a switch that
-  holds back a new row reads `Managed (3 · 1 new)`.
+  It now comes first, as in `1 new · 3 assemblies · 12 of 12 classes`.
 
-  ![The status line and switches with the new counts](assets/changelog-new-count.png)
+  ![The status line with the new count first](assets/changelog-new-count.png)
 - Slow bench: five `survey-*` scenarios for the background survey. The scenarios about the
   ticked lane filter the list to nothing before Load and tick one row back in, so they still
   reach it. `ui.ps1 -Cue` checks the new-row tag, where a click on it lands and that the count

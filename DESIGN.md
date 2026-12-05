@@ -214,6 +214,9 @@ Built as designed, except where this list says otherwise.
   just left. It scrolls with `LVM_SCROLL` so the nearest row lands mid-list, together with the
   run of other tagged rows that fits in the view with it, choosing the run that holds the most.
   The list clamps at its ends. The user asked for this on 2026-12-05 after a first look.
+- **The switches carry no new count.** `Managed (3 · 1 new)` was dropped on the user's word
+  after a first look: a switch reads `Managed (3)` whatever is behind it, and a new row there is
+  counted on the status line once the switch is on.
 - **The count is green**, the new mark's colour, on the user's word the same evening.
   `StatusLabel.Lead` draws the whole line twice, through a clip either side of the count, so the
   glyphs and the ellipsis fall where one plain draw puts them. `TextRenderer` ignores a

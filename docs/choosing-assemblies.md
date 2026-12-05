@@ -17,12 +17,14 @@ you are about to write to.
 
 ## The two switches
 
-Each carries a count of what it is holding back, so the list is never quietly short, and
-says so when what it holds back includes something [new](#what-is-remembered):
+Each carries a count of what it is holding back, so the list is never quietly short:
 
 ```
-[Load Assemblies]  ☐ Microsoft's (65)  ☐ Managed (3 · 1 new)
+[Load Assemblies]  ☐ Microsoft's (65)  ☐ Managed (3)
 ```
+
+A [new](#what-is-remembered) row behind a switch is counted on the status line once the
+switch is on.
 
 **Microsoft's** — the first party assemblies. They are told apart by their **strong name
 signature**, not their name: plugin assemblies must be signed, `31bf3856ad364e35` is a key
