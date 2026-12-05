@@ -9,6 +9,7 @@
 #   .\ui.ps1 -Size 1280x900,820x620   # several
 #   .\ui.ps1 -NoBuild                 # reuse the last build
 #   .\ui.ps1 -Docs                    # regenerate the two screenshots in the README
+#   .\ui.ps1 -Cue                     # check the new-row cue, and crop its tag for the changelog
 #
 # It drives the real control, so it screenshots real bugs: a splitter that throws while being set
 # up shows here as a failed run rather than as a broken tab in XrmToolBox.
@@ -25,7 +26,8 @@ param(
     [string[]]$Size = @("1280x900", "820x620"),
     [string]$OutputDir,
     [switch]$NoBuild,
-    [switch]$Docs
+    [switch]$Docs,
+    [switch]$Cue
 )
 
 $ErrorActionPreference = "Stop"
@@ -50,6 +52,13 @@ if (-not $NoBuild) {
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 
 # Each shot is width, height, output path, and then what makes it different from the last one.
+# The cue's checks print to <shot>.cue.txt and fail the run like a layout that throws. A short
+# window, so Microsoft's rows run past the bottom of the assembly pane and the new one with them.
+if ($Cue) {
+    $env:UIHARNESS_CUE = "1"
+    if (-not $PSBoundParameters.ContainsKey("Size")) { $Size = @("820x620") }
+}
+
 $shots = if ($Docs) {
     @(
         @{ Size = "1600x900"; Name = "ui-attributes.png"; Mode = "attributes"; Folder = $docsFolder; Title = "Plugin Step Codegen" }

@@ -93,6 +93,12 @@ namespace PluginStepCodegen.UiHarness
                     try { Capture.Of(form, outPath); }
                     catch (Exception ex) { failures.Add(ex.ToString()); }
 
+                    if (Environment.GetEnvironmentVariable("UIHARNESS_CUE") == "1")
+                    {
+                        try { Cue(control, form, outPath, failures); }
+                        catch (Exception ex) { failures.Add(ex.ToString()); }
+                    }
+
                     // Its own window, so its own shot. The box is opened without a modal loop,
                     // which is what the internal constructor is for; the button is pressed for
                     // real in the shipped tool, and here the claim being checked is what opens.
@@ -220,6 +226,109 @@ namespace PluginStepCodegen.UiHarness
             return log.ToString();
         }
 
+        private const int WM_MOUSEWHEEL = 0x020A;
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int Left, Top, Right, Bottom;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool GetUpdateRect(IntPtr hwnd, out RECT rect, bool erase);
+
+        /// <summary>
+        /// The new-row cue, checked rather than only photographed: the tag shows for a new row
+        /// below the fold, a click on it brings the row into view without selecting or focusing
+        /// anything, the tag goes once the row is in view, a wheel scroll leaves no smear of it
+        /// behind, the status line leads with the count, and the Managed switch counts the new
+        /// row it hides. Writes the tag cropped to <c>.cue.png</c> for the changelog.
+        /// </summary>
+        private static void Cue(PluginStepCodegenControl control, Form form, string outPath, List<string> failures)
+        {
+            var log = new System.Text.StringBuilder();
+            var list = (MarkedListView)Field<ListView>(control, "_lvAssemblies");
+            var status = Field<Label>(control, "_lblStatus").Text;
+            var managed = Field<CheckBox>(control, "_chkShowManaged").Text;
+            var row = list.Items.Cast<ListViewItem>().Last();
+            Action<bool, string> check = (ok, what) =>
+            {
+                log.AppendLine((ok ? "ok      " : "FAILED  ") + what);
+                if (!ok) failures.Add(what);
+            };
+
+            check(status.StartsWith("1 new"), "the status line leads with the new count: \"" + status + "\"");
+            check(managed == "Managed (1 · 1 new)", "the Managed switch counts the new row it hides: \"" + managed + "\"");
+            check(list.TagCount(true) == 1 && list.TagCount(false) == 0,
+                "one new row below the fold, none above: " + list.TagCount(true) + " below, " + list.TagCount(false) + " above");
+
+            var tag = list.TagBounds(true);
+            if (!tag.IsEmpty)
+            {
+                // The bottom of the list with the tag on it: the last rows in view and the tag over them.
+                using (var whole = new Bitmap(form.Width, form.Height))
+                {
+                    var shot = outPath + ".whole.png";
+                    Capture.Of(form, shot);
+                    using (var loaded = new Bitmap(shot)) using (var g = Graphics.FromImage(whole)) g.DrawImage(loaded, 0, 0);
+                    File.Delete(shot);
+                    var inShot = InShot(form, list);
+                    var crop = new Rectangle(inShot.X, inShot.Y + tag.Bottom - 64, list.ClientSize.Width, 64 + 6);
+                    crop.Intersect(new Rectangle(System.Drawing.Point.Empty, whole.Size));
+                    using (var cut = whole.Clone(crop, whole.PixelFormat)) cut.Save(outPath + ".cue.png");
+                }
+            }
+
+            var selectedBefore = list.SelectedItems.Count;
+            var centre = new Point(tag.Left + tag.Width / 2, tag.Top + tag.Height / 2);
+            SendMessage(list.Handle, WM_LBUTTONDOWN, (IntPtr)1, Point(centre.X, centre.Y));
+            SendMessage(list.Handle, WM_LBUTTONUP, IntPtr.Zero, Point(centre.X, centre.Y));
+            Settle();
+            var bounds = row.GetBounds(ItemBoundsPortion.Entire);
+            check(bounds.Top >= 0 && bounds.Bottom <= list.ClientSize.Height,
+                "a click on the tag brings the new row into view: row at " + bounds.Top + ".." + bounds.Bottom
+                + " in a list " + list.ClientSize.Height + " high");
+            check(list.SelectedItems.Count == selectedBefore && !row.Selected && !row.Checked,
+                "the click selects and ticks nothing");
+            check(!list.Focused, "the click does not take the focus");
+            check(list.TagCount(true) == 0, "the tag goes once the row is in view: " + list.TagCount(true) + " still below");
+
+            // Back up a notch at a time, so the row drops below the fold and the tag comes back
+            // while the rows are moving under it - which is where a smear would be left.
+            for (var i = 0; i < 6; i++)
+            {
+                SendMessage(list.Handle, WM_MOUSEWHEEL, (IntPtr)(120 << 16), Point(0, 0));
+                Settle();
+            }
+
+            check(list.TagCount(true) == 1, "scrolled back up, the tag is back: " + list.TagCount(true));
+
+            // A smear cannot be photographed here: the shot is PrintWindow, which has the window
+            // paint itself afresh, so the list always comes out clean. What can be checked is the
+            // cause. The list scrolls by moving its pixels, tag and all, and marks only the strip
+            // that came into view for repainting; straight after one notch down, before anything
+            // has painted, the region waiting to be repainted has to be the whole list, or the tag
+            // moved up with the rows stays there beside the one drawn afresh at the bottom.
+            list.Update();
+            SendMessage(list.Handle, WM_MOUSEWHEEL, (IntPtr)(-120 << 16), Point(0, 0));
+            RECT pending;
+            GetUpdateRect(list.Handle, out pending, false);
+            var waiting = Rectangle.FromLTRB(pending.Left, pending.Top, pending.Right, pending.Bottom);
+            check(waiting.Contains(new Rectangle(0, 0, list.ClientSize.Width, list.ClientSize.Height)),
+                "a wheel notch with the tag up leaves the whole list to repaint, so the tag cannot smear: "
+                + "waiting to repaint " + waiting + " of " + list.ClientSize);
+            Settle();
+
+            File.WriteAllText(outPath + ".cue.txt", log.ToString());
+        }
+
+        /// <summary>Where a control's client area falls in a shot of the whole window, frame included.</summary>
+        private static Rectangle InShot(Form form, Control control)
+        {
+            var at = control.PointToScreen(System.Drawing.Point.Empty);
+            return new Rectangle(at.X - form.Left, at.Y - form.Top, control.ClientSize.Width, control.ClientSize.Height);
+        }
+
         private static T Field<T>(object target, string name)
         {
             var field = target.GetType().GetField(name, Priv);
@@ -287,6 +396,17 @@ namespace PluginStepCodegen.UiHarness
             // control would have judged new against the environment's memory. The judgement is
             // skipped, not faked - the harness has no connection, so it has no memory to judge
             // against - and the sets it would have filled are filled by hand.
+            // The new-row cue: Microsoft's rows shown, so the list is longer than its pane, and the
+            // last of them new - below the fold. The ISV's assembly is new too, behind the Managed
+            // switch, which is the one place a hidden new row is counted.
+            if (Environment.GetEnvironmentVariable("UIHARNESS_CUE") == "1")
+            {
+                Field<CheckBox>(control, "_chkShowMicrosoft").Checked = true;
+                var fresh = Field<HashSet<Guid>>(control, "_newAssemblies");
+                fresh.Add(assemblies.Last(a => a.IsMicrosoft).Id);
+                fresh.Add(assemblies.First(a => a.IsManaged && !a.IsMicrosoft).Id);
+            }
+
             if (Environment.GetEnvironmentVariable("UIHARNESS_NEW") == "1")
             {
                 Field<HashSet<Guid>>(control, "_newAssemblies").Add(assemblies[1].Id);

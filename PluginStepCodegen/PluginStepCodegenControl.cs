@@ -575,6 +575,8 @@ namespace PluginStepCodegen
             {
                 if (e.IsSelected && !_syncingSelection) Acknowledge(((AssemblyInfo)e.Item.Tag).Id, _readAssemblies);
             };
+            // A new row scrolled out of sight still says so, at the edge it is past.
+            TagNewRows((MarkedListView)_lvAssemblies);
             _lvAssemblies.Columns.Add("Assembly");
             // No column for isolation. Dataverse online forces the sandbox on everything that is
             // not Microsoft's, and the Microsoft switch hides the rows where that is not so, which
@@ -639,6 +641,7 @@ namespace PluginStepCodegen
             {
                 if (column == 0) Acknowledge(((PluginTypeInfo)item.Tag).Id, _readTypes);
             };
+            TagNewRows((MarkedListView)_lvTypes);
             _lvTypes.Columns.Add("Plugin Class");
             _lvTypes.Columns.Add("Steps", -1, HorizontalAlignment.Right);
             _lvTypes.Columns.Add("Source");
@@ -1008,6 +1011,17 @@ namespace PluginStepCodegen
                     return new Bitmap(loaded);
                 }
             }
+        }
+
+        /// <summary>
+        /// Gives a list the "↓ 1 new" tag for its new rows out of sight. The new mark is the
+        /// first of its marks, in the mark's own green.
+        /// </summary>
+        private static void TagNewRows(MarkedListView list)
+        {
+            list.TagMark = list.Marks[0];
+            list.TagWord = "new";
+            list.TagColor = GlyphGreen;
         }
 
         /// <summary>
@@ -3320,7 +3334,15 @@ namespace PluginStepCodegen
                 lines.Add("public key token: " + (string.IsNullOrEmpty(assembly.PublicKeyToken) ? "none" : assembly.PublicKeyToken));
                 lines.Add("solution: " + (assembly.IsManaged ? "managed" : "unmanaged"));
                 lines.Add("isolation: " + (assembly.IsolationMode == 2 ? "sandbox" : "none, full trust"));
+                // Every row on screen has been read, ticked or not, so a class added to one nobody
+                // ticked is news too - said here, since its row is in no list. Not for an assembly
+                // that is new itself, every class of which is.
+                List<PluginTypeInfo> types;
+                var freshClasses = !_newAssemblies.Contains(assembly.Id) && _typesByAssembly.TryGetValue(assembly.Id, out types)
+                    ? types.Count(t => _newTypes.Contains(t.Id))
+                    : 0;
                 var notes = (_newAssemblies.Contains(assembly.Id) ? "\r\n" + NewNote : string.Empty)
+                            + (freshClasses == 0 ? string.Empty : "\r\n" + Counted(freshClasses, "class", "classes") + " new since last time.")
                             + ProfiledNote(ProfiledSteps(assembly));
                 return string.Join("\r\n", lines) + (notes.Length == 0 ? string.Empty : "\r\n" + notes);
             };

@@ -1,6 +1,8 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace PluginStepCodegen
@@ -31,13 +33,25 @@ namespace PluginStepCodegen
 
         protected override void WndProc(ref Message m)
         {
+            if (TagMessage(ref m))
+            {
+                return;
+            }
+
             base.WndProc(ref m);
 
-            if (m.Msg == WmPaint && Marks.Count > 0 && View == View.Details
-                && Columns.Count > 0 && Items.Count > 0 && !IsDisposed)
+            if (m.Msg == WmPaint && View == View.Details && Columns.Count > 0 && Items.Count > 0 && !IsDisposed)
             {
-                PaintMarks();
+                if (Marks.Count > 0)
+                {
+                    PaintMarks();
+                }
+
+                // After the marks, so a tag over a row's mark covers it rather than the reverse.
+                PaintTags();
             }
+
+            AfterTagMessage(ref m);
         }
 
         /// <summary>
@@ -136,6 +150,285 @@ namespace PluginStepCodegen
                         x += mark.Image.Width + 1;
                     }
                 }
+            }
+        }
+
+        // ===== The edge tag: rows wearing one mark, scrolled out of sight =====
+
+        private const int WmSize = 0x0005;
+        private const int WmSetCursor = 0x0020;
+        private const int WmKeyDown = 0x0100;
+        private const int WmVScroll = 0x0115;
+        private const int WmMouseWheel = 0x020A;
+        private const int WmLButtonDown = 0x0201;
+        private const int WmLButtonDblClk = 0x0203;
+        private const int WmReflectNotify = 0x204E;
+        private const int LvmGetHeader = 0x101F;
+        private const int LvnEndScroll = -181;
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wparam, IntPtr lparam);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hwnd);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeRect
+        {
+            public int Left, Top, Right, Bottom;
+        }
+
+        /// <summary>
+        /// The mark whose rows get a tag at the edge of the list while they are scrolled wholly
+        /// out of sight: "↓ 1 new" at the bottom for rows below, "↑ 1 new" at the top for rows
+        /// above. A mark on a row says nothing about a row nobody has scrolled to. Null for none.
+        /// </summary>
+        public RowMark TagMark { get; set; }
+
+        /// <summary>What the tag calls the rows it counts: "new" makes "↓ 1 new".</summary>
+        public string TagWord { get; set; } = "new";
+
+        /// <summary>The tag's fill, the mark's own colour.</summary>
+        public Color TagColor { get; set; } = Color.SeaGreen;
+
+        /// <summary>How many tagged rows lie wholly below the visible rows, or wholly above.</summary>
+        public int TagCount(bool below)
+        {
+            ListViewItem nearest;
+            return Tagged(below, out nearest);
+        }
+
+        /// <summary>Where the tag for that edge is drawn, in client coordinates; empty when there is none.</summary>
+        public Rectangle TagBounds(bool below)
+        {
+            ListViewItem nearest;
+            var count = Tagged(below, out nearest);
+            return count == 0 ? Rectangle.Empty : TagRect(below, TagText(below, count));
+        }
+
+        /// <summary>
+        /// What a click on a tag does: brings the nearest tagged row in that direction into view,
+        /// without selecting, ticking or focusing anything. The next click walks on to the next.
+        /// </summary>
+        public bool ShowNextTagged(bool below)
+        {
+            ListViewItem nearest;
+            if (Tagged(below, out nearest) == 0)
+            {
+                return false;
+            }
+
+            nearest.EnsureVisible();
+            Invalidate();
+            return true;
+        }
+
+        /// <summary>
+        /// Where the rows start: below the column header, which sits inside the client area.
+        /// A row under the header is out of sight as surely as one past the bottom.
+        /// </summary>
+        private int RowsTop()
+        {
+            if (!IsHandleCreated || HeaderStyle == ColumnHeaderStyle.None)
+            {
+                return 0;
+            }
+
+            var header = SendMessage(Handle, LvmGetHeader, IntPtr.Zero, IntPtr.Zero);
+            NativeRect rect;
+            if (header == IntPtr.Zero || !IsWindowVisible(header) || !GetWindowRect(header, out rect))
+            {
+                return 0;
+            }
+
+            return rect.Bottom - rect.Top;
+        }
+
+        /// <summary>
+        /// The tagged rows wholly out of sight past one edge, and the nearest of them. Judged by
+        /// where each row is drawn rather than by its index: the class list is grouped, and a
+        /// group's rows are not drawn in the order they were added.
+        /// </summary>
+        private int Tagged(bool below, out ListViewItem nearest)
+        {
+            nearest = null;
+            if (TagMark == null || TagMark.Applies == null || !IsHandleCreated || IsDisposed
+                || View != View.Details || Items.Count == 0)
+            {
+                return 0;
+            }
+
+            var top = RowsTop();
+            var bottom = ClientRectangle.Bottom;
+            var count = 0;
+            foreach (ListViewItem item in Items)
+            {
+                if (!TagMark.Applies(item))
+                {
+                    continue;
+                }
+
+                var bounds = item.GetBounds(ItemBoundsPortion.Entire);
+                if (below ? bounds.Top >= bottom : bounds.Bottom <= top)
+                {
+                    count++;
+                    if (nearest == null)
+                    {
+                        nearest = item;
+                    }
+                    else
+                    {
+                        var best = nearest.GetBounds(ItemBoundsPortion.Entire);
+                        if (below ? bounds.Top < best.Top : bounds.Bottom > best.Bottom)
+                        {
+                            nearest = item;
+                        }
+                    }
+                }
+            }
+
+            return count;
+        }
+
+        private string TagText(bool below, int count)
+        {
+            return (below ? "↓ " : "↑ ") + count + " " + TagWord;
+        }
+
+        /// <summary>
+        /// A pill centred on the edge, in the list's own font, inside the client area - which
+        /// already leaves out the scrollbar - and clear of the header at the top.
+        /// </summary>
+        private Rectangle TagRect(bool below, string text)
+        {
+            var size = TextRenderer.MeasureText(text, Font, new Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            var height = size.Height + 4;
+            var width = size.Width + height;
+            var client = ClientRectangle;
+            var x = client.Left + Math.Max(0, (client.Width - width) / 2);
+            var y = below ? client.Bottom - height - 4 : RowsTop() + 4;
+            return new Rectangle(x, y, width, height);
+        }
+
+        private Rectangle TagAt(Point at, out bool below)
+        {
+            below = true;
+            var rect = TagBounds(true);
+            if (rect.Contains(at))
+            {
+                return rect;
+            }
+
+            below = false;
+            rect = TagBounds(false);
+            return rect.Contains(at) ? rect : Rectangle.Empty;
+        }
+
+        private void PaintTags()
+        {
+            using (var g = Graphics.FromHwnd(Handle))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                foreach (var below in new[] { true, false })
+                {
+                    ListViewItem nearest;
+                    var count = Tagged(below, out nearest);
+                    if (count == 0)
+                    {
+                        continue;
+                    }
+
+                    var text = TagText(below, count);
+                    var rect = TagRect(below, text);
+                    using (var path = Pill(rect))
+                    using (var fill = new SolidBrush(TagColor))
+                    {
+                        g.FillPath(fill, path);
+                    }
+
+                    TextRenderer.DrawText(g, text, Font, rect, Color.White,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
+                        | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                }
+            }
+        }
+
+        private static GraphicsPath Pill(Rectangle rect)
+        {
+            var path = new GraphicsPath();
+            var d = rect.Height;
+            path.AddArc(rect.Left, rect.Top, d, d, 90, 180);
+            path.AddArc(rect.Right - d, rect.Top, d, d, 270, 180);
+            path.CloseFigure();
+            return path;
+        }
+
+        /// <summary>
+        /// The tag is painted onto the client area at a fixed place, and a ListView scrolls by
+        /// moving the pixels it has and repainting only the strip that comes into view - so a
+        /// tag left to that would be dragged along with the rows and smear. Every way the rows
+        /// move ends here, and repaints the list whole; the double buffer keeps that from
+        /// flickering. Returns true when the message was the tag's and must not reach the list.
+        /// </summary>
+        private bool TagMessage(ref Message m)
+        {
+            if (TagMark == null)
+            {
+                return false;
+            }
+
+            switch (m.Msg)
+            {
+                case WmLButtonDown:
+                case WmLButtonDblClk:
+                {
+                    var at = new Point((short)((long)m.LParam & 0xFFFF), (short)(((long)m.LParam >> 16) & 0xFFFF));
+                    bool below;
+                    if (TagAt(at, out below).IsEmpty)
+                    {
+                        return false;
+                    }
+
+                    // Swallowed, so the row underneath is neither selected nor focused.
+                    ShowNextTagged(below);
+                    m.Result = IntPtr.Zero;
+                    return true;
+                }
+
+                case WmSetCursor:
+                {
+                    bool below;
+                    if (TagAt(PointToClient(Cursor.Position), out below).IsEmpty)
+                    {
+                        return false;
+                    }
+
+                    Cursor.Current = Cursors.Hand;
+                    m.Result = (IntPtr)1;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void AfterTagMessage(ref Message m)
+        {
+            if (TagMark == null)
+            {
+                return;
+            }
+
+            var moved = m.Msg == WmVScroll || m.Msg == WmMouseWheel || m.Msg == WmKeyDown || m.Msg == WmSize
+                        || (m.Msg == WmReflectNotify && m.LParam != IntPtr.Zero
+                            && Marshal.ReadInt32(m.LParam, IntPtr.Size * 2) == LvnEndScroll);
+            if (moved)
+            {
+                Invalidate();
             }
         }
     }

@@ -412,6 +412,11 @@ namespace PluginStepCodegen.SlowHarness
                     r.Check(Probe.IsNew(r.Probe.ClassRow("LateArrivalPlugin")), "LateArrivalPlugin was not there last time and should be marked new");
                     r.Check(!Probe.IsNew(ticked), "AccountPreValidationPlugin was there last time and should not be marked new");
 
+                    var contosoTip = contoso == null ? null : contoso.SubItems[0].Tag as Func<bool, string>;
+                    var contosoSays = contosoTip == null ? "(no tip)" : contosoTip(false);
+                    r.Check(contosoSays.Contains("1 class new since last time"),
+                        Contoso + "'s tip should count its new class, and says: " + contosoSays.Replace("\r\n", " | "));
+
                     var lateRow = r.Probe.Row(Late);
                     var lateTip = lateRow == null ? null : lateRow.SubItems[0].Tag as Func<bool, string>;
                     r.Check(lateTip != null && lateTip(false).Contains("New since"),
